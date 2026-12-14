@@ -103,7 +103,7 @@
     document.documentElement.lang = state.lang;
     document.documentElement.dir = ar() ? 'rtl' : 'ltr';
     document.documentElement.dataset.theme = state.theme;
-    document.title = t('product') + ' — NTCC PoC';
+    document.title = t('product') + ' — NTCC';
     const now = N.data.NOW;
     const greg = new Intl.DateTimeFormat(locale(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Riyadh' }).format(now);
     const hijri = new Intl.DateTimeFormat((ar() ? 'ar-SA' : 'en') + '-u-ca-islamic-umalqura' + (ar() && state.digits === 'latn' ? '-nu-latn' : ''), { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Riyadh' }).format(now);
@@ -114,17 +114,17 @@
           <a class="brand" href="#/" title="${esc(t('ministry'))}"><img src="${logoSrc()}" alt="${esc(t('ministry'))}"><span class="divider"></span><div style="min-inline-size:0"><div class="t1">${esc(t('product'))}</div><div class="t2">${esc(t('product_short'))}</div></div></a>
           <div class="spacer"></div>
           <div class="dates"><div><b>${esc(greg)}</b> · <span class="num">${esc(time)}</span></div><div>${esc(hijri)}</div></div>
-          <div class="ctl"><select id="roleSel" title="${esc(t('role'))}" aria-label="${esc(t('role'))}">${Object.keys(N.STR.ar.roles).map((r) => `<option value="${r}" ${r === state.role ? 'selected' : ''}>👤 ${esc(t('roles.' + r))}</option>`).join('')}</select></div>
-          <button class="btn ${state.hajj ? 'on' : ''}" id="hajjBtn" title="${esc(t('hajj'))}">🕋 ${esc(t('hajj'))}</button>
+          <div class="ctl"><select id="roleSel" title="${esc(t('role'))}" aria-label="${esc(t('role'))}">${Object.keys(N.STR.ar.roles).map((r) => `<option value="${r}" ${r === state.role ? 'selected' : ''}>${esc(t('roles.' + r))}</option>`).join('')}</select></div>
+          <button class="btn ${state.hajj ? 'on' : ''}" id="hajjBtn" title="${esc(t('hajj'))}"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="6" width="14" height="14" rx="1"/><path d="M5 10h14M10 20v-5h4v5"/></svg> ${esc(t('hajj'))}</button>
           <div class="seg" role="group" aria-label="language"><button id="langAr" class="${ar() ? 'on' : ''}">ع</button><button id="langEn" class="${ar() ? '' : 'on'}">EN</button></div>
           ${ar() ? `<button class="btn icon" id="digBtn" title="${esc(t('digits'))}">${state.digits === 'latn' ? '123' : '١٢٣'}</button>` : ''}
-          <button class="btn icon" id="themeBtn" title="${esc(t('theme'))}">${state.theme === 'dark' ? '☀' : '☾'}</button>
-          <button class="btn primary" id="chatBtn">✦ ${esc(t('chat'))}</button>
+          <button class="btn icon" id="themeBtn" title="${esc(t('theme'))}">${state.theme === 'dark' ? '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>' : '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 019.5 4a8 8 0 1010.5 10.5z"/></svg>'}</button>
+          <button class="btn primary" id="chatBtn"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 01-11.6 7.1L4 20l1-4.6A8 8 0 1121 12z"/></svg> ${esc(t('chat'))}</button>
         </header>
         <nav class="sidenav">${NAV.map(([k, path, svg]) => `<a href="#/${path}" data-nav="${k}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${svg}</svg>${esc(t('nav.' + k))}</a>`).join('')}
           <span class="navsep"></span><a href="javascript:void 0" id="tourBtn" class="${state.tourOpen ? 'active' : ''}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M10 8.5l5 3.5-5 3.5z"/></svg>${esc(t('tour'))}</a></nav>
         <main class="main" id="main"></main>
-        <footer class="footer"><span class="badge-synth">${esc(t('synthetic'))}</span><span class="small">${esc(t('readonly_note'))}</span>${state.role === 'demo_admin' ? `<button class="btn small" id="resetBtn">${esc(t('reset'))}</button>` : '<span></span>'}</footer>
+        <footer class="footer"><span></span><span class="small">${esc(t('readonly_note'))}</span>${state.role === 'demo_admin' ? `<button class="btn small" id="resetBtn">${esc(t('reset'))}</button>` : '<span></span>'}</footer>
       </div>
       <div id="chatRoot"></div><div id="tourRoot"></div><div class="toasts" id="toasts"></div>`;
     $('#roleSel').onchange = (e) => { state.role = e.target.value; savePrefs(); renderShell(); render(); };
@@ -160,7 +160,7 @@
     const root = $('#tourRoot');
     if (!root) return;
     if (!state.tourOpen) { root.innerHTML = ''; return; }
-    root.innerHTML = `<div class="tour"><div class="th"><span>▶</span><b>${esc(t('tour'))}<div class="small" style="font-weight:400;opacity:.85">${esc(t('tour_sub'))}</div></b><button id="tourX">✕</button></div>
+    root.innerHTML = `<div class="tour"><div class="th"><b>${esc(t('tour'))}<div class="small" style="font-weight:400;opacity:.85">${esc(t('tour_sub'))}</div></b><button id="tourX">✕</button></div>
       <ol>${t('tour_steps').map(([a, b, h]) => `<li><a href="${h === 'chat' ? 'javascript:void 0' : h}" ${h === 'chat' ? 'data-tchat' : ''}><span><b>${esc(a)}</b><span class="w">${esc(b)}</span></span></a></li>`).join('')}</ol></div>`;
     $('#tourX').onclick = () => { state.tourOpen = false; $('#tourBtn')?.classList.remove('active'); renderTour(); };
     $$('[data-tchat]', root).forEach((a) => (a.onclick = () => { state.chatOpen = true; renderChat(); }));
@@ -181,7 +181,7 @@
   function viewHead(qKey, extra = '') {
     const nav = NAV.find((n) => n[0] === qKey) || NAV[0];
     const label = N.STR[state.lang].nav[qKey] || t('readiness');
-    return `<div class="viewhead"><div class="qmark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${nav[2]}</svg></div><div><h1>${esc(t('q.' + qKey))}</h1><div class="sub"><span>${esc(label)}</span><span class="pill">${esc(t('as_of'))} ${esc(dateOf(0))}</span><span class="pill">seed 2030</span></div></div><div class="spacer"></div>${extra}</div>`;
+    return `<div class="viewhead"><div class="qmark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${nav[2]}</svg></div><div><h1>${esc(t('q.' + qKey))}</h1><div class="sub"><span>${esc(label)}</span><span class="pill">${esc(t('as_of'))} ${esc(dateOf(0))}</span></div></div><div class="spacer"></div>${extra}</div>`;
   }
 
   /* ---------------- Explanations ---------------- */
@@ -197,7 +197,7 @@
     const b = e.target.closest('[data-explain]');
     if (!b) return;
     e.stopPropagation();
-    modal(`<h2>${esc(t('how'))}</h2><p>${esc(t('explain.' + b.dataset.explain))}</p><p class="muted small">${esc(t('as_of'))} ${esc(dateOf(0))} · seed 2030 · ${esc(t('synthetic'))}</p>`);
+    modal(`<h2>${esc(t('how'))}</h2><p>${esc(t('explain.' + b.dataset.explain))}</p><p class="muted small">${esc(t('as_of'))} ${esc(dateOf(0))} · ${esc(t('synthetic'))}</p>`);
   });
 
   /* ---------------- Map ---------------- */
@@ -358,7 +358,7 @@
         [t('schedule'), fmt(db.surgeries.filter((x) => x.f === f.id && x.status === 'planned' && x.day <= 14).length), null],
         [t('alerts'), fmt(S.alerts().filter((a) => a.facility === f.id).length), null],
       ];
-      el.innerHTML = items.map(([l, v, ex]) => `<div class="kpi"><div class="lbl">${kpiIcon(ex || 'generic')}<span class="t">${esc(l)}</span>${ex ? info(ex) : ''}</div><div class="val num">${esc(v)}</div></div>`).join('') + `<div class="scope-note">🔒 ${esc(t('scope_note'))}</div>`;
+      el.innerHTML = items.map(([l, v, ex]) => `<div class="kpi"><div class="lbl">${kpiIcon(ex || 'generic')}<span class="t">${esc(l)}</span>${ex ? info(ex) : ''}</div><div class="val num">${esc(v)}</div></div>`).join('') + `<div class="scope-note">${esc(t('scope_note'))}</div>`;
       return;
     }
     if (state.hajj) {
@@ -374,7 +374,7 @@
         ['surge_hours', Math.round(free)],
         ['remote_ready', db.facilities.filter((f) => f.telesurgery_role === 'remote_site' && ['MKA', 'MDN'].includes(f.region) && S.readiness(f.id).band === 'green').length],
       ];
-      el.innerHTML = items.map(([k, v]) => `<div class="kpi hajj"><div class="lbl"><span class="ic">🕋</span><span class="t">${esc(t('hajj_kpi.' + k))}</span></div><div class="val num">${fmt(v)}</div></div>`).join('') +
+      el.innerHTML = items.map(([k, v]) => `<div class="kpi hajj"><div class="lbl"><span class="ic"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="6" width="14" height="14" rx="1"/><path d="M5 10h14M10 20v-5h4v5"/></svg></span><span class="t">${esc(t('hajj_kpi.' + k))}</span></div><div class="val num">${fmt(v)}</div></div>`).join('') +
         `<div class="kpi"><div class="lbl">${kpiIcon('transfers_avoided')}<span class="t">${esc(t('kpi.transfers_avoided'))}</span></div><div class="val num">${fmt(kpis().transfers_avoided.value)}</div></div>`;
       return;
     }
@@ -386,7 +386,7 @@
       const a = sr[sr.length - 2], b = sr[sr.length - 1];
       if (!a) return '';
       const ch = (b - a) / Math.abs(a);
-      if (Math.abs(ch) < 0.005) return `<span class="delta flat" title="${esc(t('vs_prev'))}">＝</span>`;
+      if (Math.abs(ch) < 0.005) return `<span class="delta flat num" title="${esc(t('vs_prev'))}">0%</span>`;
       const good = (ch > 0) !== !!LOWER_IS_BETTER[k];
       return `<span class="delta ${good ? 'good' : 'bad'} num" title="${esc(t('vs_prev'))}">${ch > 0 ? '▲' : '▼'} ${fmt(Math.abs(ch) * 100, 0)}%</span>`;
     };
@@ -405,8 +405,7 @@
     main.innerHTML = viewHead('home') + '<div class="kpis" id="kpis"></div>' + `
       <div class="mapwrap" style="margin-block-start:12px">
         <div class="map" id="map"></div>
-        <div class="overlay ov-layers" id="layersBox"></div>
-        <div class="overlay ov-legend" id="legendBox"></div>
+        <div class="ov-stack"><div class="overlay" id="layersBox"></div><div class="overlay" id="legendBox"></div></div>
         <aside class="mapside" id="side"></aside>
       </div>`;
     kpiStrip($('#kpis'));
@@ -599,7 +598,7 @@
     const patient = `<div class="panel"><div class="row"><div><div class="muted small">${esc(t('options_for'))}</div><h2 style="margin:0">${w.id} · ${esc(pname(w.procedure))} ${p.telesurgery_eligible ? `<span class="st grey">${ar() ? 'مؤهل للجراحة عن بعد' : 'telesurgery-eligible'}</span>` : ''}</h2>
       <div class="small muted">${ar() ? 'رمز مستعار' : 'Pseudonym'} ${w.patient} · ${w.age_band} · ${w.sex === 'F' ? (ar() ? 'أنثى' : 'female') : ar() ? 'ذكر' : 'male'} · ${esc(cname(w.home))} · ${esc(t('priority'))} ${w.priority} · ${esc(t('referred'))} <span class="num">${fmt(-w.referred_day)}</span></div></div><span class="sep"></span>${info('routing')}</div>
       <div class="map" id="rmap" style="block-size:260px;border-radius:10px;margin-block-start:10px"></div>
-      <div class="small muted" style="margin-block-start:6px">⚖ ${esc(t('human_decides'))}</div></div>`;
+      <div class="small muted" style="margin-block-start:6px">${esc(t('human_decides'))}</div></div>`;
     if (!res.options.length) { col.innerHTML = patient + `<div class="panel">${st('red', t('no_provider'))}</div>`; drawRouteMap(w, []); return; }
     col.innerHTML = patient + res.options.map((o, i) => optionCard(o, i, w)).join('');
     drawRouteMap(w, res.options);
@@ -609,11 +608,11 @@
     const s = o.surgeon ? db.staffById[o.surgeon] : null;
     const modeBand = { telesurgery: 'green', travel: 'amber', local: 'grey' }[o.mode];
     const factors = Object.entries(o.factors).map(([k, f]) => `<div class="fac" title="${esc(ar() ? f.explanation_ar : f.explanation_en)}"><span>${esc(t('factor.' + k))}</span><div><div class="bar"><i style="inline-size:${(f.value * 100).toFixed(0)}%"></i></div><div class="muted" style="font-size:11px">${esc(ar() ? f.explanation_ar : f.explanation_en)}</div></div><span class="num muted">${fmt(f.contribution * 100, 1)}</span></div>`).join('');
-    return `<div class="opt ${i === 0 ? 'first' : ''}">${i === 0 ? `<span class="reco">★ ${esc(t('recommended'))}</span>` : ''}<div class="head"><span class="rank num">${fmt(i + 1)}</span><div style="flex:1;min-inline-size:0">
+    return `<div class="opt ${i === 0 ? 'first' : ''}">${i === 0 ? `<span class="reco">${esc(t('recommended'))}</span>` : ''}<div class="head"><span class="rank num">${fmt(i + 1)}</span><div style="flex:1;min-inline-size:0">
         <div class="row">${st(modeBand, t('mode.' + o.mode))}<b>${esc(fname(o.patient_facility))}</b>${o.flags.map((fl) => st('amber', t('flag.' + fl))).join('')}</div>
         <div class="small muted">${o.console_facility ? `${esc(t('console_from'))} ${esc(fname(o.console_facility))} · ${o.link} · ` : ''}${s ? `${esc(t('surgeon'))}: ${esc(nm(s))} (${esc(t('level.' + s.level))}, <span class="num">${fmt(o.n)}</span> ${esc(t('cases'))})` : ''}</div></div>
         <div class="score"><div class="muted small">${esc(t('score'))}</div><div class="n num">${fmt(o.score * 100)}</div></div></div>
-      <div class="facts"><span class="fact">📅 ${esc(t('earliest'))}: <b>${esc(dateOf(o.days))}</b> (<span class="num">${fmt(o.days)}</span> ${esc(t('days'))})</span><span class="fact">📍 <span class="num">${fmt(o.distance_km)}</span> ${ar() ? 'كم (خط مستقيم)' : 'km (straight line)'}</span>
+      <div class="facts"><span class="fact">${esc(t('earliest'))}: <b>${esc(dateOf(o.days))}</b> (<span class="num">${fmt(o.days)}</span> ${esc(t('days'))})</span><span class="fact"><span class="num">${fmt(o.distance_km)}</span> ${ar() ? 'كم (خط مستقيم)' : 'km (straight line)'}</span>
         ${o.savings && o.savings.km_avoided_round_trip > 0 ? `<span class="savings">↓ <span class="num">${fmt(o.savings.km_avoided_round_trip)}</span> ${esc(t('savings_km'))}${o.savings.days_saved > 0 ? ` · <span class="num">${fmt(o.savings.days_saved)}</span> ${esc(t('savings_days'))}` : ''}</span>` : ''}</div>
       <details ${i === 0 ? 'open' : ''}><summary>${esc(t('why'))}</summary>${factors}</details>
       ${o.mode !== 'local' ? `<div class="row" style="margin-block-start:8px"><span class="sep"></span><button class="btn ${i === 0 ? 'primary' : ''}" data-accept="${o.id}" ${canAct() ? '' : 'disabled title="' + esc(ar() ? 'غير متاح لهذا الدور' : 'Not available for this role') + '"'}>${esc(t('accept'))}</button></div>` : ''}</div>`;
@@ -718,7 +717,7 @@
       <label class="row small" style="margin-block-start:10px"><input type="checkbox" id="consent" ${s.consent ? 'checked' : ''}> ${esc(t('consent_recorded'))}</label></div>
       <div class="panel"><div class="banner ${vb}"><span class="verdict">${ICON[vb]} ${esc(t('verdict.' + pf.verdict))}</span></div>
         ${pf.verdict === 'CONDITIONAL' ? `<div style="margin-block-start:10px"><label class="small">${esc(t('approver'))}</label><input id="approver" class="btn" style="inline-size:100%;cursor:text" value="${esc(s.approver)}"></div>` : ''}
-        <div class="row" style="margin-block-start:12px"><button class="btn primary" id="startBtn">▶ ${esc(t('start'))}</button></div>
+        <div class="row" style="margin-block-start:12px"><button class="btn primary" id="startBtn">${esc(t('start'))}</button></div>
         <p class="small muted">${esc(t('readonly_note'))}</p>
         <h3>${ar() ? 'المرجع' : 'Reference'}</h3><button class="cite" data-doc="SOP" data-idx="0">${esc(ar() ? N.DOCS[0].title_ar + ' › ' + N.DOCS[0].sections[0].ar : N.DOCS[0].title_en + ' › ' + N.DOCS[0].sections[0].en)}</button></div></div>`;
     const canStart = () => pf.verdict === 'GO' || (pf.verdict === 'CONDITIONAL' && ($('#approver')?.value || '').trim().length > 1);
@@ -740,7 +739,7 @@
           <div class="grid g2"><div class="panel"><h2>${ar() ? 'التذبذب' : 'Jitter'} (ms)</h2><div class="chart" id="cJit"></div></div><div class="panel"><h2>${ar() ? 'فقد الحزم' : 'Packet loss'} (%)</h2><div class="chart" id="cLoss"></div></div></div>
         </div>
         <div class="grid">
-          <div class="panel" id="localBox" style="display:none"><h2>⚠ ${esc(t('local_checklist'))}</h2><ol class="small">${t('local_steps').map((x) => `<li><label><input type="checkbox"> ${esc(x)}</label></li>`).join('')}</ol>
+          <div class="panel" id="localBox" style="display:none"><h2>${esc(t('local_checklist'))}</h2><ol class="small">${t('local_steps').map((x) => `<li><label><input type="checkbox"> ${esc(x)}</label></li>`).join('')}</ol>
             <button class="cite" data-doc="SOP" data-idx="2">${esc(ar() ? 'إجراء التشغيل › انقطاع الخط الأساسي' : 'SOP › Link loss')}</button></div>
           ${admin ? `<div class="panel"><h2>${esc(t('scenarios'))}</h2><div class="row">${['link_degradation', 'link_loss', 'gap', 'recover'].map((k) => `<button class="btn small" data-sc="${k}">${esc(t('sc.' + k))}</button>`).join('')}</div><div class="small muted" style="margin-block-start:6px">Ctrl+Shift+D / L / G / R</div></div>` : ''}
           <div class="panel"><h2>${esc(t('timeline'))}</h2><ul class="timeline" id="tl"></ul></div>
@@ -812,7 +811,7 @@
   /* ---------------- Planning ---------------- */
   function renderPlanning(main) {
     main.innerHTML = viewHead('planning') + `<div class="mapwrap"><div class="map" id="map"></div>
-      <div class="overlay ov-legend" id="legendBox"></div>
+      <div class="ov-stack"><div class="overlay" id="legendBox"></div></div>
       <aside class="mapside" style="inline-size:440px" id="side"></aside></div>`;
     const map = makeMap($('#map'));
     const reg = regionLayer(map, 'coverage_200km');
@@ -926,10 +925,11 @@
   function renderExecutive(main, r) {
     const wall = r.params.get('wall') === '1';
     if (wall) document.body.classList.add('wall');
-    main.innerHTML = viewHead('executive', `<a class="btn ${wall ? 'on' : ''}" href="#/executive${wall ? '' : '?wall=1'}">🖥 ${esc(t('wall'))}</a>`) +
+    const wallCtl = wall ? `<div class="wall-dots" id="wallDots">${[0, 1, 2, 3].map((k) => `<button data-go="${k}" aria-label="${k + 1}"></button>`).join('')}</div>` : '';
+    main.innerHTML = viewHead('executive', `${wallCtl}<a class="btn ${wall ? 'on' : ''}" href="#/executive${wall ? '' : '?wall=1'}"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/></svg> ${esc(wall ? t('wall_exit') : t('wall'))}</a>`) +
       `<div class="kpis" id="kpis"></div><div class="scroll"><div class="grid g2" id="execGrid">
         <div class="panel wall-panel" data-wp="0"><h2>${esc(t('region_rank'))}</h2><table id="rank"></table></div>
-        <div class="panel wall-panel" data-wp="1"><h2>${esc(t('metric.coverage_200km'))} ${info('coverage_200km')}</h2><div class="map" id="emap" style="block-size:${wall ? 620 : 420}px;border-radius:10px"></div></div>
+        <div class="panel wall-panel" data-wp="1"><h2>${esc(t('metric.coverage_200km'))} ${info('coverage_200km')}</h2><div class="map" id="emap" style="block-size:${wall ? 'calc(100vh - 430px)' : '420px'};min-block-size:320px;border-radius:10px"></div></div>
         <div class="panel wall-panel" data-wp="2"><h2>${esc(t('links'))}</h2><table id="lk"></table></div>
         <div class="panel wall-panel" data-wp="3"><h2>${esc(t('alerts'))}</h2><div id="ea"></div></div></div></div>`;
     kpiStrip($('#kpis'), { large: wall });
@@ -947,9 +947,22 @@
     if (wall) {
       $('#execGrid').classList.remove('g2');
       let i = 0;
-      const show = () => { $$('.wall-panel').forEach((p) => p.classList.toggle('on', +p.dataset.wp === i)); if (i === 1) setTimeout(() => map.invalidateSize(), 50); };
+      const show = () => {
+        $$('.wall-panel').forEach((p) => p.classList.toggle('on', +p.dataset.wp === i));
+        $$('#wallDots button').forEach((b) => b.classList.toggle('on', +b.dataset.go === i));
+        if (i === 1) setTimeout(() => { map.invalidateSize(); if (map._fit) map.fitBounds(map._fit); }, 60);
+      };
+      const go = (k) => { i = (k + 4) % 4; show(); };
       show();
-      later(() => { i = (i + 1) % 4; show(); }, 20000);
+      later(() => go(i + 1), 20000);
+      $$('#wallDots button').forEach((b) => (b.onclick = () => go(+b.dataset.go)));
+      const onKey = (e) => {
+        if (e.key === 'ArrowRight') go(ar() ? i - 1 : i + 1);
+        else if (e.key === 'ArrowLeft') go(ar() ? i + 1 : i - 1);
+        else if (e.key === 'Escape') location.hash = '#/executive';
+      };
+      window.addEventListener('keydown', onKey);
+      current.cleanup.push(() => window.removeEventListener('keydown', onKey));
     } else $$('.wall-panel').forEach((p) => p.classList.add('on'));
   }
 
@@ -957,11 +970,11 @@
   function renderChat() {
     const root = $('#chatRoot');
     if (!state.chatOpen) { root.innerHTML = ''; return; }
-    root.innerHTML = `<div class="chat"><div class="ch"><span class="av">✦</span><div><b>${esc(t('chat'))}</b><div class="sub">${esc(t('assistant_sub'))}</div></div><span class="sep"></span><button class="btn small" id="chatX">✕</button></div>
+    root.innerHTML = `<div class="chat"><div class="ch"><span class="av"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 01-11.6 7.1L4 20l1-4.6A8 8 0 1121 12z"/></svg></span><div><b>${esc(t('chat'))}</b><div class="sub">${esc(t('assistant_sub'))}</div></div><span class="sep"></span><button class="btn small" id="chatX">✕</button></div>
       <div class="note">${esc(t('assistant_note'))}</div>
       <div class="msgs" id="msgs"></div>
       ${state.messages.length ? '' : `<div class="sugg"><div class="lbl">${esc(t('try_asking'))}</div>${t('suggestions').map((q) => `<button class="chip" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>`}
-      <form class="inp" id="chatForm"><button type="button" class="btn" disabled title="${esc(t('voice_off'))}">🎙</button><input id="chatIn" placeholder="${esc(t('chat_ph'))}" autocomplete="off"><button class="btn primary">${esc(t('send'))}</button></form></div>`;
+      <form class="inp" id="chatForm"><input id="chatIn" placeholder="${esc(t('chat_ph'))}" autocomplete="off"><button class="btn primary">${esc(t('send'))}</button></form></div>`;
     $('#chatX').onclick = () => { state.chatOpen = false; renderChat(); };
     $$('[data-q]', root).forEach((b) => (b.onclick = () => ask(b.dataset.q)));
     $('#chatForm').onsubmit = (e) => { e.preventDefault(); const q = $('#chatIn').value.trim(); if (q) ask(q); };
@@ -975,7 +988,7 @@
       `<div class="msg bot" dir="${m.lang === 'ar' ? 'rtl' : 'ltr'}">${esc(m.shown ?? m.text)}${m.done ? `
         ${m.citations.length ? `<div class="cites">${m.citations.map((c, j) => `<button class="cite" data-ci="${i}:${j}">[${esc(c.title)} › ${esc(c.section)}]</button>`).join('')}</div>` : ''}
         ${m.openRouting ? `<div style="margin-block-start:8px"><a class="btn small" href="#/routing?wl=${m.openRouting}">${esc(t('open_routing'))} ${m.openRouting} →</a></div>` : ''}
-        ${m.toolCalls.length ? `<details class="trace"><summary>${esc(t('how'))} · ${esc(t('tools_used'))}: ${m.toolCalls.map((c) => c.name).join(', ')}</summary>${m.toolCalls.map((c) => `<div class="ltr">${esc(c.name)}(${esc(JSON.stringify(c.args))})</div>`).join('')}<div>${esc(t('as_of'))} ${esc(dateOf(0))} · seed 2030</div></details>` : ''}` : ''}</div>`).join('');
+        ${m.toolCalls.length ? `<details class="trace"><summary>${esc(t('how'))} · ${esc(t('tools_used'))}: ${m.toolCalls.map((c) => c.name).join(', ')}</summary>${m.toolCalls.map((c) => `<div class="ltr">${esc(c.name)}(${esc(JSON.stringify(c.args))})</div>`).join('')}<div>${esc(t('as_of'))} ${esc(dateOf(0))}</div></details>` : ''}` : ''}</div>`).join('');
     box.scrollTop = box.scrollHeight;
     $$('[data-ci]', box).forEach((b) => (b.onclick = () => { const [i, j] = b.dataset.ci.split(':').map(Number); const c = state.messages[i].citations[j]; openDoc(c.docId, c.index); }));
   }

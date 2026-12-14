@@ -4,7 +4,7 @@
   NTCC.STR = {
     ar: {
       product: 'مركز القيادة الوطني للجراحة الروبوتية عن بعد',
-      product_short: 'NTCC · إثبات مفهوم',
+      product_short: 'NTCC',
       ministry: 'وزارة الصحة',
       loading: 'جارٍ تجهيز البيانات التجريبية…',
       tour: 'دليل العرض', tour_sub: 'قصة مريضة جازان في 7 دقائق',
@@ -18,7 +18,7 @@
         ['اللوحة التنفيذية', 'المؤشرات الوطنية الخمسة', '#/executive'],
         ['الجدار المرئي', 'عرض دوّار لشاشات مركز القيادة', '#/executive?wall=1'],
       ],
-      no_alerts: 'لا توجد تنبيهات', recommended: 'الخيار الموصى به', why: 'لماذا هذا الترتيب؟', vs_prev: 'عن الشهر السابق',
+      no_alerts: 'لا توجد تنبيهات', wall_exit: 'إنهاء الجدار المرئي', recommended: 'الخيار الموصى به', why: 'لماذا هذا الترتيب؟', vs_prev: 'عن الشهر السابق',
       all_alerts: 'الكل', try_asking: 'جرّب أن تسأل', assistant_sub: 'يعمل دون اتصال · يستشهد بالمصادر',
       toast_session: 'تمت جدولة الجلسة', toast_started: 'بدأت الجلسة — المراقبة مباشرة', toast_done: 'اكتملت الجلسة وأضيفت إلى المؤشرات', toast_scenario: 'تم تشغيل السيناريو',
       patient: 'المريض', from: 'من', to: 'إلى',
@@ -112,7 +112,7 @@
     },
     en: {
       product: 'National Telesurgery Command Center',
-      product_short: 'NTCC · Proof of concept',
+      product_short: 'NTCC',
       ministry: 'Ministry of Health',
       loading: 'Preparing synthetic data…',
       tour: 'Demo guide', tour_sub: 'The Jazan patient story in 7 minutes',
@@ -126,7 +126,7 @@
         ['Executive', 'The five national KPIs', '#/executive'],
         ['Video wall', 'Rotating command-center display', '#/executive?wall=1'],
       ],
-      no_alerts: 'No alerts', recommended: 'Recommended', why: 'Why this ranking?', vs_prev: 'vs previous month',
+      no_alerts: 'No alerts', wall_exit: 'Exit video wall', recommended: 'Recommended', why: 'Why this ranking?', vs_prev: 'vs previous month',
       all_alerts: 'All', try_asking: 'Try asking', assistant_sub: 'Offline · cites its sources',
       toast_session: 'Session scheduled', toast_started: 'Session started — live monitoring', toast_done: 'Session complete and added to KPIs', toast_scenario: 'Scenario injected',
       patient: 'Patient', from: 'From', to: 'To',

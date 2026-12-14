@@ -46,8 +46,8 @@
           text_ar: 'يقترح النظام خيارات مرتبة (السفر، الجراحة عن بعد، الخيار المحلي) مع شرح كل عامل. القرار للطبيب المعالج، ولا يُنفَّذ أي توجيه دون قبول بشري.',
           text_en: 'The system proposes ranked options (travel, telesurgery, local) with each factor explained. The treating clinician decides; no routing happens without human acceptance.' },
         { en: 'Patient travel', ar: 'سفر المريض',
-          text_ar: 'تُفضَّل الخيارات التي تقلل سفر المريض عندما تكون خبرة الجراح ونتائجه مماثلة. تُحسب المسافات في إثبات المفهوم بخط مستقيم.',
-          text_en: 'Prefer options that reduce patient travel when surgeon experience and outcomes are comparable. Distances in the PoC are straight-line.' },
+          text_ar: 'تُفضَّل الخيارات التي تقلل سفر المريض عندما تكون خبرة الجراح ونتائجه مماثلة. تُحسب المسافات حاليًا بخط مستقيم.',
+          text_en: 'Prefer options that reduce patient travel when surgeon experience and outcomes are comparable. Distances are currently straight-line.' },
       ],
     },
     {
