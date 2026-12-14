@@ -7,12 +7,12 @@
   const S = N.createServices(db);
 
   /* ---------------- State ---------------- */
-  const saved = JSON.parse(localStorage.getItem('ntcc.prefs') || '{}');
+  const saved = JSON.parse(localStorage.getItem('ntcc.prefs.v2') || '{}');
   const state = {
-    lang: saved.lang || 'ar', theme: saved.theme || 'dark', role: saved.role || 'national_ops', digits: saved.digits || 'latn',
-    hajj: false, sessions: [], extraKpi: { teleDone: 0, kmDone: 0 }, chatOpen: false, messages: [],
+    lang: saved.lang || 'ar', theme: saved.theme || 'light', role: saved.role || 'national_ops', digits: saved.digits || 'latn',
+    hajj: false, sessions: [], extraKpi: { teleDone: 0, kmDone: 0 }, chatOpen: false, messages: [], tourOpen: false, alertKind: '',
   };
-  const savePrefs = () => localStorage.setItem('ntcc.prefs', JSON.stringify({ lang: state.lang, theme: state.theme, role: state.role, digits: state.digits }));
+  const savePrefs = () => localStorage.setItem('ntcc.prefs.v2', JSON.stringify({ lang: state.lang, theme: state.theme, role: state.role, digits: state.digits }));
   const DEFAULT_LAYERS = { regions: true, facilities: true, links: true, waitlist: false, coverage: false, hajj: false };
   let mapState = { center: null, zoom: null, highlight: [], layers: { ...DEFAULT_LAYERS }, metric: 'coverage_200km', route: null, panel: null };
 
@@ -111,24 +111,27 @@
     $('#root').innerHTML = `
       <div class="app">
         <header class="topbar">
-          <div class="brand"><div class="logo">ن</div><div style="min-inline-size:0"><div class="t1">${esc(t('product'))}</div><div class="t2">${esc(t('product_short'))}</div></div></div>
+          <a class="brand" href="#/" title="${esc(t('ministry'))}"><img src="${logoSrc()}" alt="${esc(t('ministry'))}"><span class="divider"></span><div style="min-inline-size:0"><div class="t1">${esc(t('product'))}</div><div class="t2">${esc(t('product_short'))}</div></div></a>
           <div class="spacer"></div>
-          <div class="dates"><div>${esc(greg)} · <span class="num">${esc(time)}</span></div><div>${esc(hijri)}</div></div>
-          <div class="ctl"><label class="small muted">${esc(t('role'))}</label>
-            <select id="roleSel">${Object.keys(N.STR.ar.roles).map((r) => `<option value="${r}" ${r === state.role ? 'selected' : ''}>${esc(t('roles.' + r))}</option>`).join('')}</select></div>
-          <button class="btn primary" id="chatBtn">✦ ${esc(t('chat'))}</button>
+          <div class="dates"><div><b>${esc(greg)}</b> · <span class="num">${esc(time)}</span></div><div>${esc(hijri)}</div></div>
+          <div class="ctl"><select id="roleSel" title="${esc(t('role'))}" aria-label="${esc(t('role'))}">${Object.keys(N.STR.ar.roles).map((r) => `<option value="${r}" ${r === state.role ? 'selected' : ''}>👤 ${esc(t('roles.' + r))}</option>`).join('')}</select></div>
           <button class="btn ${state.hajj ? 'on' : ''}" id="hajjBtn" title="${esc(t('hajj'))}">🕋 ${esc(t('hajj'))}</button>
-          ${ar() ? `<button class="btn" id="digBtn" title="${esc(t('digits'))}">${state.digits === 'latn' ? '123' : '١٢٣'}</button>` : ''}
-          <button class="btn" id="themeBtn" title="${esc(t('theme'))}">${state.theme === 'dark' ? '☾' : '☀'}</button>
-          <button class="btn" id="langBtn">${esc(t('lang_toggle'))}</button>
+          <div class="seg" role="group" aria-label="language"><button id="langAr" class="${ar() ? 'on' : ''}">ع</button><button id="langEn" class="${ar() ? '' : 'on'}">EN</button></div>
+          ${ar() ? `<button class="btn icon" id="digBtn" title="${esc(t('digits'))}">${state.digits === 'latn' ? '123' : '١٢٣'}</button>` : ''}
+          <button class="btn icon" id="themeBtn" title="${esc(t('theme'))}">${state.theme === 'dark' ? '☀' : '☾'}</button>
+          <button class="btn primary" id="chatBtn">✦ ${esc(t('chat'))}</button>
         </header>
-        <nav class="sidenav">${NAV.map(([k, path, svg]) => `<a href="#/${path}" data-nav="${k}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${svg}</svg>${esc(t('nav.' + k))}</a>`).join('')}</nav>
+        <nav class="sidenav">${NAV.map(([k, path, svg]) => `<a href="#/${path}" data-nav="${k}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${svg}</svg>${esc(t('nav.' + k))}</a>`).join('')}
+          <span class="navsep"></span><a href="javascript:void 0" id="tourBtn" class="${state.tourOpen ? 'active' : ''}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M10 8.5l5 3.5-5 3.5z"/></svg>${esc(t('tour'))}</a></nav>
         <main class="main" id="main"></main>
         <footer class="footer"><span class="badge-synth">${esc(t('synthetic'))}</span><span class="small">${esc(t('readonly_note'))}</span>${state.role === 'demo_admin' ? `<button class="btn small" id="resetBtn">${esc(t('reset'))}</button>` : '<span></span>'}</footer>
       </div>
-      <div id="chatRoot"></div>`;
+      <div id="chatRoot"></div><div id="tourRoot"></div><div class="toasts" id="toasts"></div>`;
     $('#roleSel').onchange = (e) => { state.role = e.target.value; savePrefs(); renderShell(); render(); };
-    $('#langBtn').onclick = () => { state.lang = ar() ? 'en' : 'ar'; savePrefs(); renderShell(); render(); };
+    const setLang = (l) => { if (state.lang === l) return; state.lang = l; savePrefs(); renderShell(); render(); };
+    $('#langAr').onclick = () => setLang('ar');
+    $('#langEn').onclick = () => setLang('en');
+    $('#tourBtn').onclick = () => { state.tourOpen = !state.tourOpen; $('#tourBtn').classList.toggle('active', state.tourOpen); renderTour(); };
     $('#themeBtn').onclick = () => { state.theme = state.theme === 'dark' ? 'light' : 'dark'; savePrefs(); renderShell(); render(); };
     if ($('#digBtn')) $('#digBtn').onclick = () => { state.digits = state.digits === 'latn' ? 'arab' : 'latn'; savePrefs(); renderShell(); render(); };
     $('#hajjBtn').onclick = () => {
@@ -140,6 +143,27 @@
     $('#chatBtn').onclick = () => { state.chatOpen = !state.chatOpen; renderChat(); };
     if ($('#resetBtn')) $('#resetBtn').onclick = () => { state.sessions = []; state.extraKpi = { teleDone: 0, kmDone: 0 }; state.messages = []; mapState = { ...mapState, highlight: [], route: null, center: null, layers: { ...DEFAULT_LAYERS } }; state.hajj = false; renderShell(); location.hash = '#/'; render(); };
     renderChat();
+    renderTour();
+  }
+
+  const logoSrc = () => (state.theme === 'dark' ? 'img/logo-dark.svg' : 'img/logo.svg');
+  function toast(msg) {
+    const box = $('#toasts');
+    if (!box) return;
+    const el = document.createElement('div');
+    el.className = 'toast';
+    el.innerHTML = `<i>✔</i>${esc(msg)}`;
+    box.appendChild(el);
+    setTimeout(() => el.remove(), 2600);
+  }
+  function renderTour() {
+    const root = $('#tourRoot');
+    if (!root) return;
+    if (!state.tourOpen) { root.innerHTML = ''; return; }
+    root.innerHTML = `<div class="tour"><div class="th"><span>▶</span><b>${esc(t('tour'))}<div class="small" style="font-weight:400;opacity:.85">${esc(t('tour_sub'))}</div></b><button id="tourX">✕</button></div>
+      <ol>${t('tour_steps').map(([a, b, h]) => `<li><a href="${h === 'chat' ? 'javascript:void 0' : h}" ${h === 'chat' ? 'data-tchat' : ''}><span><b>${esc(a)}</b><span class="w">${esc(b)}</span></span></a></li>`).join('')}</ol></div>`;
+    $('#tourX').onclick = () => { state.tourOpen = false; $('#tourBtn')?.classList.remove('active'); renderTour(); };
+    $$('[data-tchat]', root).forEach((a) => (a.onclick = () => { state.chatOpen = true; renderChat(); }));
   }
 
   function render() {
@@ -155,7 +179,9 @@
   }
 
   function viewHead(qKey, extra = '') {
-    return `<div class="viewhead"><div><h1>${esc(t('q.' + qKey))}</h1><div class="sub">${esc(t('nav.' + qKey) || '')} · ${esc(t('as_of'))} ${esc(dateOf(0))}</div></div><div class="spacer"></div>${extra}</div>`;
+    const nav = NAV.find((n) => n[0] === qKey) || NAV[0];
+    const label = N.STR[state.lang].nav[qKey] || t('readiness');
+    return `<div class="viewhead"><div class="qmark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${nav[2]}</svg></div><div><h1>${esc(t('q.' + qKey))}</h1><div class="sub"><span>${esc(label)}</span><span class="pill">${esc(t('as_of'))} ${esc(dateOf(0))}</span><span class="pill">seed 2030</span></div></div><div class="spacer"></div>${extra}</div>`;
   }
 
   /* ---------------- Explanations ---------------- */
@@ -189,8 +215,10 @@
     current.cleanup.push(() => { ro.disconnect(); map.remove(); });
     return map;
   }
-  const SEQ = ['#0f3a4f', '#155e75', '#0e7490', '#0891b2', '#22d3ee'];
-  const SEQ_LIGHT = ['#d6eef5', '#a5dbe9', '#67c1d8', '#2b9cbc', '#0b6f8f'];
+  // Sequential ramps built from the brand green (#008755).
+  // Kept muted so the status markers (green/amber/red) stay readable on top.
+  const SEQ = ['#0c1c16', '#11291f', '#16392b', '#1c4a38', '#245e47'];
+  const SEQ_LIGHT = ['#f1f5ef', '#dde9df', '#c3dccb', '#a2c9b0', '#7fb393'];
   const metricHigherIsBetter = { coverage_200km: true, robotic_rate: true, median_travel_km: false, waitlist: false };
   function metricFmt(metric, v) {
     if (metric === 'coverage_200km') return fmtPct(v);
@@ -205,12 +233,12 @@
     const pal = state.theme === 'dark' ? SEQ : SEQ_LIGHT;
     const color = (v) => pal[Math.min(4, Math.floor(((v - lo) / (hi - lo || 1)) * 5))];
     const layer = L.geoJSON(window.NTCC_REGIONS_GEO, {
-      style: (f) => ({ fillColor: color(byCode[f.properties.code].value), fillOpacity: 0.82, color: css('--bg'), weight: 1.2 }),
+      style: (f) => ({ fillColor: color(byCode[f.properties.code].value), fillOpacity: 0.85, color: css('--bg2'), weight: 1.2 }),
       onEachFeature: (f, l) => {
         const v = byCode[f.properties.code];
         l.bindTooltip(`<b>${esc(rname(f.properties.code))}</b><br>${esc(t('metric.' + metric))}: <b class="num">${esc(metricFmt(metric, v.value))}</b>`, { sticky: true, direction: 'top' });
-        l.on('mouseover', () => l.setStyle({ weight: 2.5, color: css('--accent') }));
-        l.on('mouseout', () => l.setStyle({ weight: 1.2, color: css('--bg') }));
+        l.on('mouseover', () => { l.setStyle({ weight: 3, color: css('--gold') }); l.bringToFront(); });
+        l.on('mouseout', () => l.setStyle({ weight: 1.2, color: css('--bg2') }));
         if (onClick) l.on('click', () => onClick(f.properties.code));
       },
     }).addTo(map);
@@ -227,7 +255,7 @@
   function facilityIcon(f, hl) {
     const rs = db.robots.filter((r) => r.facility === f.id);
     const rd = S.readiness(f.id);
-    const col = { green: css('--green'), amber: css('--amber'), red: css('--red') }[rd.band] || '#64748b';
+    const col = { green: css('--green'), amber: css('--amber'), red: css('--red') }[rd.band] || css('--faint');
     const size = 16 + Math.min(4, rs.length) * 4;
     const hub = f.telesurgery_role === 'console_hub';
     const remote = f.telesurgery_role === 'remote_site';
@@ -235,7 +263,7 @@
     const rot = remote ? 'transform:rotate(45deg);' : '';
     const inner = remote ? `<span style="transform:rotate(-45deg)">${rs.length}</span>` : rs.length;
     return L.divIcon({ className: '', iconSize: [size, size], iconAnchor: [size / 2, size / 2],
-      html: `<div class="fac-dot ${hl ? 'hl' : ''}" style="width:${size}px;height:${size}px;border-radius:${radius};${rot}background:${col};border-color:${state.theme === 'dark' ? '#0a1020' : '#fff'}">${inner}</div>` });
+      html: `<div class="fac-dot ${hl ? 'hl' : ''}" style="width:${size}px;height:${size}px;border-radius:${radius};${rot}background:${col};border-color:${css('--bg2')}">${inner}</div>` });
   }
   function facilityLayer(map, { highlight = [], onClick } = {}) {
     const g = L.layerGroup();
@@ -304,6 +332,16 @@
   /* ---------------- KPI strip ---------------- */
   let kpiCache = null;
   const kpis = () => (kpiCache && kpiCache.key === JSON.stringify(state.extraKpi) ? kpiCache.v : (kpiCache = { key: JSON.stringify(state.extraKpi), v: S.kpis(state.extraKpi) }).v);
+  const KPI_ICON = {
+    transfers_avoided: '<path d="M4 12h12M12 6l6 6-6 6"/><circle cx="4" cy="12" r="1.5"/>',
+    km_avoided: '<path d="M12 21s-6-5.5-6-10a6 6 0 0112 0c0 4.5-6 10-6 10z"/><circle cx="12" cy="11" r="2"/>',
+    median_days_to_surgery: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>',
+    robot_utilization: '<path d="M4 18a8 8 0 1116 0"/><path d="M12 18l4-5"/>',
+    access_gap: '<path d="M12 4v16M5 8h14M7 8l-3 6h6zM17 8l-3 6h6z"/>',
+    generic: '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>',
+  };
+  const kpiIcon = (k) => `<span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${KPI_ICON[k] || KPI_ICON.generic}</svg></span>`;
+  const LOWER_IS_BETTER = { median_days_to_surgery: true, access_gap: true };
   function kpiValue(k, v) {
     if (k === 'robot_utilization') return fmtPct(v);
     if (k === 'access_gap') return fmt(v, 1) + '×';
@@ -320,7 +358,7 @@
         [t('schedule'), fmt(db.surgeries.filter((x) => x.f === f.id && x.status === 'planned' && x.day <= 14).length), null],
         [t('alerts'), fmt(S.alerts().filter((a) => a.facility === f.id).length), null],
       ];
-      el.innerHTML = items.map(([l, v, ex]) => `<div class="kpi"><div class="lbl"><span>${esc(l)}</span>${ex ? info(ex) : ''}</div><div class="val num">${esc(v)}</div></div>`).join('') + `<div class="small muted" style="grid-column:1/-1">🔒 ${esc(t('scope_note'))}</div>`;
+      el.innerHTML = items.map(([l, v, ex]) => `<div class="kpi"><div class="lbl">${kpiIcon(ex || 'generic')}<span class="t">${esc(l)}</span>${ex ? info(ex) : ''}</div><div class="val num">${esc(v)}</div></div>`).join('') + `<div class="scope-note">🔒 ${esc(t('scope_note'))}</div>`;
       return;
     }
     if (state.hajj) {
@@ -336,18 +374,28 @@
         ['surge_hours', Math.round(free)],
         ['remote_ready', db.facilities.filter((f) => f.telesurgery_role === 'remote_site' && ['MKA', 'MDN'].includes(f.region) && S.readiness(f.id).band === 'green').length],
       ];
-      el.innerHTML = items.map(([k, v]) => `<div class="kpi" style="border-color:var(--amber)"><div class="lbl"><span>🕋 ${esc(t('hajj_kpi.' + k))}</span></div><div class="val num">${fmt(v)}</div></div>`).join('') +
-        `<div class="kpi"><div class="lbl"><span>${esc(t('kpi.transfers_avoided'))}</span></div><div class="val num">${fmt(kpis().transfers_avoided.value)}</div></div>`;
+      el.innerHTML = items.map(([k, v]) => `<div class="kpi hajj"><div class="lbl"><span class="ic">🕋</span><span class="t">${esc(t('hajj_kpi.' + k))}</span></div><div class="val num">${fmt(v)}</div></div>`).join('') +
+        `<div class="kpi"><div class="lbl">${kpiIcon('transfers_avoided')}<span class="t">${esc(t('kpi.transfers_avoided'))}</span></div><div class="val num">${fmt(kpis().transfers_avoided.value)}</div></div>`;
       return;
     }
     const K = kpis();
     const keys = ['transfers_avoided', 'km_avoided', 'median_days_to_surgery', 'robot_utilization', 'access_gap'];
-    el.innerHTML = keys.map((k) => `<div class="kpi" data-kpi="${k}"><div class="lbl"><span>${esc(t('kpi.' + k))}</span>${info(k)}</div><div class="val num">${esc(kpiValue(k, K[k].value))}</div><div class="spark"></div></div>`).join('');
+    const delta = (k) => {
+      const sr = K[k].series || [];
+      if (sr.length < 2) return '';
+      const a = sr[sr.length - 2], b = sr[sr.length - 1];
+      if (!a) return '';
+      const ch = (b - a) / Math.abs(a);
+      if (Math.abs(ch) < 0.005) return `<span class="delta flat" title="${esc(t('vs_prev'))}">＝</span>`;
+      const good = (ch > 0) !== !!LOWER_IS_BETTER[k];
+      return `<span class="delta ${good ? 'good' : 'bad'} num" title="${esc(t('vs_prev'))}">${ch > 0 ? '▲' : '▼'} ${fmt(Math.abs(ch) * 100, 0)}%</span>`;
+    };
+    el.innerHTML = keys.map((k) => `<div class="kpi" data-kpi="${k}"><div class="lbl">${kpiIcon(k)}<span class="t">${esc(t('kpi.' + k))}</span>${info(k)}</div><div class="vrow"><div class="val num">${esc(kpiValue(k, K[k].value))}</div>${delta(k)}</div><div class="spark"></div></div>`).join('');
     for (const k of keys) {
       const sp = $(`[data-kpi="${k}"] .spark`, el);
       chart(sp, {
         animation: false, grid: { left: 2, right: 2, top: 4, bottom: 2 }, xAxis: { type: 'category', show: false, data: K[k].series.map((_, i) => i) }, yAxis: { type: 'value', show: false, scale: true },
-        series: [{ type: 'line', data: K[k].series, smooth: true, symbol: 'none', lineStyle: { color: css('--accent'), width: large ? 3 : 2 }, areaStyle: { color: css('--accent'), opacity: 0.12 } }],
+        series: [{ type: 'line', data: K[k].series, smooth: true, symbol: 'none', lineStyle: { color: css('--brand'), width: large ? 3 : 2 }, areaStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: css('--brand') + '55' }, { offset: 1, color: css('--brand') + '00' }]) } }],
       });
     }
   }
@@ -409,9 +457,18 @@
     draw();
     current.refresh = () => { draw(); };
     // Side: alerts
-    const al = S.alerts().filter((a) => inScope(a.facility));
-    $('#side').innerHTML = `<h2 style="margin:0 0 8px;font-size:15px">${esc(t('alerts'))} <span class="st red num">${fmt(al.length)}</span></h2>` + al.slice(0, 40).map((a) => alertRow(a)).join('');
-    $$('#side [data-fac]').forEach((el) => (el.onclick = () => openFacility(el.dataset.fac)));
+    const all = S.alerts().filter((a) => inScope(a.facility));
+    const kinds = [...new Set(all.map((a) => a.kind))];
+    const paintSide = () => {
+      const al = state.alertKind ? all.filter((a) => a.kind === state.alertKind) : all;
+      const reds = all.filter((a) => a.severity === 'red').length;
+      $('#side').innerHTML = `<h2>${esc(t('alerts'))} <span class="st red num">✖ ${fmt(reds)}</span><span class="st amber num">▲ ${fmt(all.length - reds)}</span></h2>
+        <div class="tabs"><button class="${state.alertKind ? '' : 'on'}" data-k="">${esc(t('all_alerts'))} <span class="num">${fmt(all.length)}</span></button>${kinds.map((k) => `<button class="${state.alertKind === k ? 'on' : ''}" data-k="${k}">${esc(t('alert_kind.' + k))} <span class="num">${fmt(all.filter((a) => a.kind === k).length)}</span></button>`).join('')}</div>` +
+        (al.length ? al.slice(0, 40).map((a) => alertRow(a)).join('') : `<div class="empty"><div class="big">✔</div>${esc(t('no_alerts'))}</div>`);
+      $$('#side [data-fac]').forEach((el) => (el.onclick = () => openFacility(el.dataset.fac)));
+      $$('#side [data-k]').forEach((b) => (b.onclick = () => { state.alertKind = b.dataset.k; paintSide(); }));
+    };
+    paintSide();
   }
   function alertText(a) {
     const d = a.data;
@@ -490,7 +547,8 @@
     if (!el) return;
     const rs = db.robots.filter((r) => r.facility === fid);
     const cases = db.surgeries.filter((x) => x.f === fid && x.status === 'planned' && x.day >= 1 && x.day <= 14);
-    const specCol = { URO: '#38bdf8', GEN: '#2dd4bf', CRS: '#a78bfa', HPB: '#f472b6', GYN: '#fb923c', THX: '#facc15', CAR: '#f87171', HNS: '#4ade80', TRN: '#c084fc' };
+    // Specialty palette led by the brand green and gold, with distinct supporting hues.
+    const specCol = { URO: '#008755', GEN: '#9B945F', CRS: '#2f6db5', HPB: '#b4547a', GYN: '#d0803a', THX: '#5aa3a0', CAR: '#c0392b', HNS: '#6b8e23', TRN: '#7a5ea8' };
     const base = N.data.DAY0 + 4 * 3600000; // 07:00 Riyadh
     const data = cases.map((x) => ({ value: [rs.findIndex((r) => r.id === x.r), base + x.day * 86400000 + x.start * 60000, base + x.day * 86400000 + (x.start + x.dur) * 60000, x.p, x.mode], itemStyle: { color: specCol[x.p.split('-')[0]] } }));
     el.setAttribute('dir', 'ltr');
@@ -551,13 +609,13 @@
     const s = o.surgeon ? db.staffById[o.surgeon] : null;
     const modeBand = { telesurgery: 'green', travel: 'amber', local: 'grey' }[o.mode];
     const factors = Object.entries(o.factors).map(([k, f]) => `<div class="fac" title="${esc(ar() ? f.explanation_ar : f.explanation_en)}"><span>${esc(t('factor.' + k))}</span><div><div class="bar"><i style="inline-size:${(f.value * 100).toFixed(0)}%"></i></div><div class="muted" style="font-size:11px">${esc(ar() ? f.explanation_ar : f.explanation_en)}</div></div><span class="num muted">${fmt(f.contribution * 100, 1)}</span></div>`).join('');
-    return `<div class="opt ${i === 0 ? 'first' : ''}"><div class="head"><span class="rank num">${fmt(i + 1)}</span><div style="flex:1;min-inline-size:0">
+    return `<div class="opt ${i === 0 ? 'first' : ''}">${i === 0 ? `<span class="reco">★ ${esc(t('recommended'))}</span>` : ''}<div class="head"><span class="rank num">${fmt(i + 1)}</span><div style="flex:1;min-inline-size:0">
         <div class="row">${st(modeBand, t('mode.' + o.mode))}<b>${esc(fname(o.patient_facility))}</b>${o.flags.map((fl) => st('amber', t('flag.' + fl))).join('')}</div>
         <div class="small muted">${o.console_facility ? `${esc(t('console_from'))} ${esc(fname(o.console_facility))} · ${o.link} · ` : ''}${s ? `${esc(t('surgeon'))}: ${esc(nm(s))} (${esc(t('level.' + s.level))}, <span class="num">${fmt(o.n)}</span> ${esc(t('cases'))})` : ''}</div></div>
-        <div style="text-align:end"><div class="muted small">${esc(t('score'))}</div><div class="num" style="font-size:24px;font-weight:700">${fmt(o.score * 100)}</div></div></div>
-      <div class="row small" style="margin-block:8px"><span>📅 ${esc(t('earliest'))}: <b>${esc(dateOf(o.days))}</b> (<span class="num">${fmt(o.days)}</span> ${esc(t('days'))})</span><span>📍 <span class="num">${fmt(o.distance_km)}</span> ${ar() ? 'كم (خط مستقيم)' : 'km (straight line)'}</span>
+        <div class="score"><div class="muted small">${esc(t('score'))}</div><div class="n num">${fmt(o.score * 100)}</div></div></div>
+      <div class="facts"><span class="fact">📅 ${esc(t('earliest'))}: <b>${esc(dateOf(o.days))}</b> (<span class="num">${fmt(o.days)}</span> ${esc(t('days'))})</span><span class="fact">📍 <span class="num">${fmt(o.distance_km)}</span> ${ar() ? 'كم (خط مستقيم)' : 'km (straight line)'}</span>
         ${o.savings && o.savings.km_avoided_round_trip > 0 ? `<span class="savings">↓ <span class="num">${fmt(o.savings.km_avoided_round_trip)}</span> ${esc(t('savings_km'))}${o.savings.days_saved > 0 ? ` · <span class="num">${fmt(o.savings.days_saved)}</span> ${esc(t('savings_days'))}` : ''}</span>` : ''}</div>
-      ${factors}
+      <details ${i === 0 ? 'open' : ''}><summary>${esc(t('why'))}</summary>${factors}</details>
       ${o.mode !== 'local' ? `<div class="row" style="margin-block-start:8px"><span class="sep"></span><button class="btn ${i === 0 ? 'primary' : ''}" data-accept="${o.id}" ${canAct() ? '' : 'disabled title="' + esc(ar() ? 'غير متاح لهذا الدور' : 'Not available for this role') + '"'}>${esc(t('accept'))}</button></div>` : ''}</div>`;
   }
   function drawRouteMap(w, options) {
@@ -567,7 +625,7 @@
     regionLayer(map, 'coverage_200km');
     const c = db.cityById[w.home];
     const pts = [[c.lat, c.lon]];
-    L.circleMarker([c.lat, c.lon], { radius: 8, color: css('--violet'), fillColor: css('--violet'), fillOpacity: 1 }).bindTooltip(`${esc(cname(c.id))} · ${w.id}`, { permanent: true, direction: 'top' }).addTo(map);
+    L.circleMarker([c.lat, c.lon], { radius: 8, color: '#fff', weight: 2, fillColor: css('--gold'), fillOpacity: 1 }).bindTooltip(`${esc(cname(c.id))} · ${w.id}`, { permanent: true, direction: 'top' }).addTo(map);
     options.filter((o) => o.mode !== 'local').forEach((o, i) => {
       const f = db.facById[o.patient_facility];
       pts.push([f.lat, f.lon]);
@@ -593,6 +651,7 @@
     let session = null;
     if (o.mode === 'telesurgery') {
       session = state.sessions.find((s) => s.wl === w.id && s.option.id === o.id) || createSession(w, o);
+      toast(t('toast_session') + ' · ' + session.id);
     }
     const bg = modal(`<h2>${esc(t('referral'))}</h2><div class="row"><button class="btn on" data-lang="ar">العربية</button><button class="btn" data-lang="en">English</button></div><div class="md" id="refText" style="margin-block-start:8px"></div>
       ${session ? `<div class="row" style="margin-block-start:12px">${st('green', ar() ? 'تمت جدولة جلسة ' + session.id : 'Session ' + session.id + ' scheduled')}<span class="sep"></span><a class="btn primary" href="#/telesurgery/${session.id}" data-close>${esc(t('open_session'))}</a></div>` : ''}`);
@@ -667,7 +726,7 @@
     upd();
     $('#approver')?.addEventListener('input', (e) => { s.approver = e.target.value; upd(); });
     $('#consent').onchange = (e) => { s.consent = e.target.checked; renderPreflight(s); };
-    $('#startBtn').onclick = () => { s.state = 'live'; s.events.push({ to: 'live', reason: 'session_started', t: 0, at: Date.now() }); renderLive(s); };
+    $('#startBtn').onclick = () => { s.state = 'live'; s.events.push({ to: 'live', reason: 'session_started', t: 0, at: Date.now() }); toast(t('toast_started')); renderLive(s); };
   }
   function renderLive(s) {
     const body = $('#tsBody');
@@ -698,9 +757,9 @@
       xAxis: { type: 'value', min: -60, max: 0, ...axisStyle(), axisLabel: { color: css('--muted'), formatter: (v) => v + 's' } },
       yAxis: { type: 'value', ...axisStyle(), min: 0 },
       series: [
-        { name: t('path.primary'), type: 'line', showSymbol: false, data: [], lineStyle: { color: css('--accent2'), width: 2 }, itemStyle: { color: css('--accent2') },
+        { name: t('path.primary'), type: 'line', showSymbol: false, data: [], lineStyle: { color: css('--brand'), width: 2 }, itemStyle: { color: css('--brand') },
           markLine: { silent: true, symbol: 'none', data: [{ yAxis: thr.green_max, lineStyle: { color: css('--green'), type: 'dashed' } }, { yAxis: thr.amber_max, lineStyle: { color: css('--red'), type: 'dashed' } }], label: { show: false } } },
-        { name: t('path.backup'), type: 'line', showSymbol: false, data: [], lineStyle: { color: css('--violet'), width: 1.5 }, itemStyle: { color: css('--violet') } },
+        { name: t('path.backup'), type: 'line', showSymbol: false, data: [], lineStyle: { color: css('--gold'), width: 2, type: [6, 3] }, itemStyle: { color: css('--gold') } },
       ],
     });
     const cR = mk('#cRtt', 'rtt_ms', CFG.preflight.rtt_ms), cJ = mk('#cJit', 'jitter_ms', CFG.preflight.jitter_ms), cL = mk('#cLoss', 'loss_pct', CFG.preflight.loss_pct);
@@ -731,7 +790,7 @@
       }
       if (frames.length % 5 === 0) paintStatus();
     }, 300);
-    const inject = (name) => { sim.inject(name, now()); s.events.push({ to: s.state, reason: 'scenario:' + name, t: now(), at: Date.now() }); paintStatus(); };
+    const inject = (name) => { sim.inject(name, now()); s.events.push({ to: s.state, reason: 'scenario:' + name, t: now(), at: Date.now() }); toast(t('toast_scenario')); paintStatus(); };
     $$('[data-sc]').forEach((b) => (b.onclick = () => inject(b.dataset.sc)));
     const keys = (e) => {
       if (!(e.ctrlKey && e.shiftKey) || state.role !== 'demo_admin') return;
@@ -743,6 +802,7 @@
     $('#doneBtn').onclick = () => {
       s.state = 'completed';
       s.events.push({ to: 'completed', reason: 'session_completed', t: now(), at: Date.now() });
+      toast(t('toast_done'));
       state.extraKpi = { teleDone: state.extraKpi.teleDone + 1, kmDone: state.extraKpi.kmDone + Math.round(s.option.savings?.km_avoided_round_trip || 0) };
       render();
       $('#tsBody').insertAdjacentHTML('afterbegin', `<div class="panel" style="margin-block-end:12px">${st('green', ar() ? 'اكتملت الجلسة وأضيفت إلى المؤشرات الوطنية' : 'Session complete and added to the national KPIs')} <a class="btn primary" href="#/executive" style="margin-inline-start:10px">${esc(t('nav.executive'))} →</a></div>`);
@@ -777,7 +837,7 @@
       res.forEach((p, i) => {
         const f = db.facById[p.facility];
         L.circle([f.lat, f.lon], { radius: (+$('#rad').value || 200) * 1000, color: css('--accent'), weight: 2, dashArray: '6 6', fillOpacity: 0.08 }).addTo(pickLayer);
-        L.marker([f.lat, f.lon], { icon: L.divIcon({ className: '', iconSize: [30, 30], iconAnchor: [15, 15], html: `<div class="fac-dot hl" style="width:30px;height:30px;background:var(--accent);border-color:#04111f;color:#04111f;font-size:13px">${i + 1}</div>` }) }).bindTooltip(esc(fname(f.id))).addTo(pickLayer);
+        L.marker([f.lat, f.lon], { icon: L.divIcon({ className: '', iconSize: [30, 30], iconAnchor: [15, 15], html: `<div class="fac-dot hl" style="width:30px;height:30px;background:var(--brand);border-color:#fff;color:#fff;font-size:13px">${i + 1}</div>` }) }).bindTooltip(esc(fname(f.id))).addTo(pickLayer);
       });
       if (res[0]) { const f = db.facById[res[0].facility]; map.flyTo([f.lat, f.lon], 6, { duration: 1 }); }
       $('#nrOut').innerHTML = res.length ? `<table><tr><th>#</th><th>${ar() ? 'المنشأة' : 'Facility'}</th><th>${esc(t('pop_covered'))}</th><th>${esc(t('wl_covered'))}</th><th>${esc(t('demand'))}</th><th>${esc(t('km_saved'))}</th></tr>${res.map((p, i) => `<tr data-region="${p.region}"><td class="num">${fmt(i + 1)}</td><td>${esc(fname(p.facility))}<div class="small muted">${esc(rname(p.region))} · ${esc(t('gain'))} <span class="num">${fmt(p.gain)}</span></div></td><td class="num">${fmt(p.population_covered)}</td><td class="num">${fmt(p.waitlist_covered)}</td><td class="num">${fmt(p.yearly_demand_est)}</td><td class="num">${fmt(p.km_avoided)}</td></tr>`).join('')}</table>` : `<p class="muted">—</p>`;
@@ -897,10 +957,10 @@
   function renderChat() {
     const root = $('#chatRoot');
     if (!state.chatOpen) { root.innerHTML = ''; return; }
-    root.innerHTML = `<div class="chat"><div class="ch"><b>✦ ${esc(t('chat'))}</b><span class="sep"></span><button class="btn small" id="chatX">✕</button></div>
+    root.innerHTML = `<div class="chat"><div class="ch"><span class="av">✦</span><div><b>${esc(t('chat'))}</b><div class="sub">${esc(t('assistant_sub'))}</div></div><span class="sep"></span><button class="btn small" id="chatX">✕</button></div>
       <div class="note">${esc(t('assistant_note'))}</div>
       <div class="msgs" id="msgs"></div>
-      ${state.messages.length ? '' : `<div class="sugg">${t('suggestions').map((q) => `<button class="chip" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>`}
+      ${state.messages.length ? '' : `<div class="sugg"><div class="lbl">${esc(t('try_asking'))}</div>${t('suggestions').map((q) => `<button class="chip" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>`}
       <form class="inp" id="chatForm"><button type="button" class="btn" disabled title="${esc(t('voice_off'))}">🎙</button><input id="chatIn" placeholder="${esc(t('chat_ph'))}" autocomplete="off"><button class="btn primary">${esc(t('send'))}</button></form></div>`;
     $('#chatX').onclick = () => { state.chatOpen = false; renderChat(); };
     $$('[data-q]', root).forEach((b) => (b.onclick = () => ask(b.dataset.q)));
@@ -957,5 +1017,6 @@
   window.addEventListener('hashchange', render);
   renderShell();
   render();
+  setTimeout(() => { const sp = document.getElementById('splash'); if (sp) { sp.classList.add('out'); setTimeout(() => sp.remove(), 500); } }, 650);
   window.NTCC_APP = { state, db, S, applyMapAction, get mapState() { return mapState; } };
 })();
