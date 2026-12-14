@@ -169,16 +169,22 @@
     $$('[data-tchat]', root).forEach((a) => (a.onclick = () => { state.chatOpen = true; renderChat(); }));
   }
 
+  // Re-rendering the same page (a filter or dropdown change) keeps the scroll position.
+  let lastPage = null;
   function render() {
+    const r = route();
+    const page = r.parts.join('/');
+    const prevScroll = page === lastPage ? $('#main .scroll')?.scrollTop || 0 : 0;
+    lastPage = page;
     cleanupView();
     document.body.classList.remove('wall');
-    const r = route();
     const view = r.parts[0] || 'home';
     $$('.sidenav a').forEach((a) => a.classList.toggle('active', a.dataset.nav === view));
     const main = $('#main');
     main.innerHTML = '';
     const views = { home: renderHome, routing: renderRouting, telesurgery: renderTelesurgery, planning: renderPlanning, quality: renderQuality, executive: renderExecutive, facility: renderFacilityPage };
     (views[view] || renderHome)(main, r);
+    if (prevScroll) { const sc = $('#main .scroll'); if (sc) sc.scrollTop = prevScroll; }
   }
 
   function viewHead(qKey, extra = '') {
@@ -696,11 +702,11 @@
     if (sid === 'demo') { sid = demoSession().id; history.replaceState(null, '', '#/telesurgery/' + sid); }
     const s = state.sessions.find((x) => x.id === sid);
     if (!s) {
-      main.innerHTML = viewHead('telesurgery') + `<div class="scroll"><div class="grid g2"><div class="panel"><h2>${esc(t('sessions'))}</h2>
+      main.innerHTML = viewHead('telesurgery') + `<div class="scroll"><div class="grid ts-list"><div class="panel"><h2>${esc(t('sessions'))}</h2>
         ${state.sessions.length ? `<table>${state.sessions.map((x) => `<tr class="click" data-s="${x.id}"><td class="num">${x.id}</td><td>${esc(pname(x.procedure))}</td><td>${esc(fname(x.option.patient_facility))}</td><td>${st(stateBand[x.state], t('state.' + x.state))}</td></tr>`).join('')}</table>` : `<p class="muted">${esc(t('no_session'))}</p>`}
         <a class="btn primary" href="#/telesurgery/demo">${esc(t('demo_session'))}</a></div>
-        <div class="panel"><h2>${esc(t('links'))}</h2><table><tr><th>ID</th><th>${ar() ? 'من' : 'From'}</th><th>${ar() ? 'إلى' : 'To'}</th><th>${esc(t('green24'))}</th><th>${esc(t('check.backup'))}</th></tr>
-        ${db.links.filter((l) => inScope(l.console_facility) || inScope(l.remote_facility)).map((l) => `<tr><td class="num">${l.id}</td><td class="small">${esc(fname(l.console_facility))}</td><td class="small">${esc(fname(l.remote_facility))}</td><td>${st(l.greenShare24h >= 0.98 ? 'green' : l.greenShare24h >= 0.9 ? 'amber' : 'red', fmtPct(l.greenShare24h, 1))}</td><td>${l.backup_provider ? st('green', l.backup_provider) : st('red', '—')}</td></tr>`).join('')}</table></div></div></div>`;
+        <div class="panel"><h2>${esc(t('links'))}</h2><div class="tbl-x"><table class="nowrap"><tr><th>ID</th><th>${ar() ? 'من' : 'From'}</th><th>${ar() ? 'إلى' : 'To'}</th><th>${esc(t('green24'))}</th><th>${esc(t('check.backup'))}</th></tr>
+        ${db.links.filter((l) => inScope(l.console_facility) || inScope(l.remote_facility)).map((l) => `<tr><td class="num">${l.id}</td><td class="small">${esc(fname(l.console_facility))}</td><td class="small">${esc(fname(l.remote_facility))}</td><td>${st(l.greenShare24h >= 0.98 ? 'green' : l.greenShare24h >= 0.9 ? 'amber' : 'red', fmtPct(l.greenShare24h, 1))}</td><td>${l.backup_provider ? st('green', l.backup_provider) : st('red', '—')}</td></tr>`).join('')}</table></div></div></div></div>`;
       $$('[data-s]').forEach((tr) => (tr.onclick = () => (location.hash = '#/telesurgery/' + tr.dataset.s)));
       return;
     }

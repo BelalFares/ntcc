@@ -369,3 +369,9 @@ svg.i { inline-size: 16px; block-size: 16px; vertical-align: -3px; flex: none; }
 .qempty { padding: 16px; text-align: center; color: var(--muted); background: var(--panel2); border-radius: var(--radius-sm); font-size: 13px; }
 .qempty.ok { color: var(--green); background: var(--green-bg); }
 @media (max-width: 1200px) { .qgrid { grid-template-columns: 1fr; } .qtiles { grid-template-columns: repeat(2, 1fr); } }
+
+/* Telesurgery list: links table gets the wide column, one line per row */
+.ts-list { grid-template-columns: minmax(280px, 1fr) minmax(0, 2.2fr); align-items: start; }
+.tbl-x { overflow-x: auto; }
+table.nowrap td, table.nowrap th { white-space: nowrap; }
+@media (max-width: 1100px) { .ts-list { grid-template-columns: 1fr; } }
