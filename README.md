@@ -6,7 +6,11 @@
 
 A clickable proof of concept for a national command center that maps Saudi Arabia's robotic-surgery capacity, routes each patient to the best option (including remote robotic surgery), monitors telesurgery links live, and answers questions in Arabic through an assistant that also drives the map.
 
-## Run it
+## Live demo
+
+**https://belalfares.github.io/ntcc/** — opens in any browser, nothing to install. Redeployed automatically on every push to `main`.
+
+## Run it locally
 
 You need only **Node.js 18+**. Nothing to install: no Docker, no database, no internet.
 
