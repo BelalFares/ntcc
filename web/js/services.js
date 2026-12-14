@@ -166,13 +166,13 @@
 
     function makeFactors({ n, shr, p0, days, km, util, link, mode }) {
       const f = {};
-      f.surgeon_experience = { value: mode === 'local' ? 0 : A.experienceValue(n), explanation_ar: mode === 'local' ? 'لا يوجد حجم روبوتي مسجّل (جراحة مفتوحة أو بالمنظار)' : `الجراح أجرى ${n} عملية مماثلة خلال 24 شهرًا`, explanation_en: mode === 'local' ? 'No recorded robotic volume (open or laparoscopic)' : `Surgeon performed ${n} similar operations in 24 months` };
+      f.surgeon_experience = { value: mode === 'local' ? 0 : A.experienceValue(n), explanation_ar: mode === 'local' ? 'لا توجد عمليات روبوتية مسجلة (جراحة مفتوحة أو بالمنظار)' : `أجرى الجراح ${A.arCount(n, 'case')} مماثلة خلال 24 شهرًا`, explanation_en: mode === 'local' ? 'No recorded robotic volume (open or laparoscopic)' : `Surgeon performed ${n} similar operations in 24 months` };
       const ov = p0 > 0 ? 1 - Math.min(1, shr / (2 * p0)) : 1;
-      f.outcome = { value: ov, explanation_ar: `معدل المضاعفات (كلافين-ديندو ≥ III) المعدّل ${pct(shr)}٪ مقابل ${pct(p0)}٪ وطنيًا`, explanation_en: `Adjusted complication rate (Clavien-Dindo ≥ III) ${pct(shr)}% vs ${pct(p0)}% national` };
-      f.time_to_surgery = { value: 1 - Math.min(1, days / 60), explanation_ar: `أقرب موعد بعد ${days} يومًا`, explanation_en: `Earliest slot in ${days} days` };
-      f.travel = { value: 1 - Math.min(1, km / 1000), explanation_ar: `المسافة من مدينة المريض ${Math.round(km)} كم (خط مستقيم)`, explanation_en: `${Math.round(km)} km from the patient's city (straight line)` };
-      f.capacity = { value: 1 - util, explanation_ar: `استخدام الروبوت ${Math.round(util * 100)}٪ خلال آخر 30 يومًا`, explanation_en: `Robot utilization ${Math.round(util * 100)}% over the last 30 days` };
-      f.link_health = { value: link, explanation_ar: mode === 'telesurgery' ? `الشبكة سليمة ${pct(link)}٪ من آخر 24 ساعة` : 'لا يتطلب ربطًا شبكيًا', explanation_en: mode === 'telesurgery' ? `Link green ${pct(link)}% of the last 24 h` : 'No network link needed' };
+      f.outcome = { value: ov, explanation_ar: `نسبة المضاعفات الخطيرة ${pct(shr)}٪ مقابل ${pct(p0)}٪ على مستوى المملكة`, explanation_en: `Adjusted complication rate (Clavien-Dindo ≥ III) ${pct(shr)}% vs ${pct(p0)}% national` };
+      f.time_to_surgery = { value: 1 - Math.min(1, days / 60), explanation_ar: `أقرب موعد بعد ${A.arCount(days, 'day')}`, explanation_en: `Earliest slot in ${days} days` };
+      f.travel = { value: 1 - Math.min(1, km / 1000), explanation_ar: `يبعد ${Math.round(km)} كم عن مدينة المريض (مسافة مباشرة)`, explanation_en: `${Math.round(km)} km from the patient's city (straight line)` };
+      f.capacity = { value: 1 - util, explanation_ar: `الروبوت مشغول ${Math.round(util * 100)}٪ من وقته خلال آخر 30 يومًا`, explanation_en: `Robot utilization ${Math.round(util * 100)}% over the last 30 days` };
+      f.link_health = { value: link, explanation_ar: mode === 'telesurgery' ? `الاتصال كان مستقرًا ${pct(link)}٪ من الوقت خلال آخر 24 ساعة` : 'لا يحتاج إلى اتصال عن بُعد', explanation_en: mode === 'telesurgery' ? `Link green ${pct(link)}% of the last 24 h` : 'No network link needed' };
       return f;
     }
 

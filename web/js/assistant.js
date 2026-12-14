@@ -4,6 +4,7 @@
 (function (root) {
   const NTCC = (root.NTCC = root.NTCC || {});
   const A = NTCC.algo;
+  const D = (n, unit) => A.arCount(n, unit); // Arabic counted nouns (5 أيام، 14 يومًا)
   const norm = A.normalizeArabic;
 
   /* ---------- Retrieval (keyword + prefix matching over normalized text) ---------- */
@@ -116,25 +117,25 @@
       const wl = db.waitlist.find((w) => w.procedure === proc.code && w.home === c.id);
       if (wl) {
         const r = call('recommend_route', { waitlist_id: wl.id }, () => ({ ...S.recommend(wl.id), window_months: 24 }));
-        if (!r.options.length) { res.text = ar ? 'لا يوجد مقدم خدمة مؤهل لهذا الإجراء حاليًا.' : 'No qualified provider for this procedure right now.'; return res; }
+        if (!r.options.length) { res.text = ar ? 'لا يوجد مستشفى مؤهل لهذا الإجراء حاليًا.' : 'No qualified provider for this procedure right now.'; return res; }
         const o = r.options.filter((x) => x.mode !== 'local');
         const first = o[0];
         const lines = o.slice(0, 3).map((x, i) => {
           const site = fname(x.patient_facility);
           const s = db.staffById[x.surgeon];
           if (x.mode === 'telesurgery') return ar
-            ? `${i + 1}. جراحة عن بعد في ${site}: الجراح ${s.name_ar} من ${fname(x.console_facility)} (${x.n} عملية خلال 24 شهرًا)، أقرب موعد بعد ${x.days} يومًا، على بعد ${Math.round(x.distance_km)} كم من المريضة.`
+            ? `${i + 1}. جراحة عن بُعد في ${site}: يجريها ${s.name_ar} من ${fname(x.console_facility)} (أجرى ${D(x.n, 'case')} مماثلة خلال 24 شهرًا)، وأقرب موعد بعد ${D(x.days, 'day')}، والمستشفى يبعد ${Math.round(x.distance_km)} كم عن ${wl.sex === 'F' ? 'المريضة' : 'المريض'}.`
             : `${i + 1}. Telesurgery at ${site}: ${s.name_en} operating from ${fname(x.console_facility)} (${x.n} cases in 24 months), earliest slot in ${x.days} days, ${Math.round(x.distance_km)} km from the patient.`;
           return ar
-            ? `${i + 1}. السفر إلى ${site}: ${x.n} عملية للجراح خلال 24 شهرًا، أقرب موعد بعد ${x.days} يومًا، المسافة ${Math.round(x.distance_km)} كم.`
+            ? `${i + 1}. السفر إلى ${site}: أجرى الجراح ${D(x.n, 'case')} مماثلة خلال 24 شهرًا، وأقرب موعد بعد ${D(x.days, 'day')}، والمسافة ${Math.round(x.distance_km)} كم.`
             : `${i + 1}. Travel to ${site}: surgeon has ${x.n} cases in 24 months, earliest slot in ${x.days} days, ${Math.round(x.distance_km)} km away.`;
         });
         const sav = first.savings;
         res.text = (ar
-          ? `لطلب الانتظار ${wl.id} (${proc.ar}، أولوية ${wl.priority}) الخيارات المرتبة:\n`
+          ? `الخيارات المتاحة لطلب الانتظار ${wl.id} (${proc.ar}، الأولوية ${wl.priority})، مرتبة حسب الأفضلية:\n`
           : `For waitlist entry ${wl.id} (${proc.en}, priority ${wl.priority}) the ranked options are:\n`) + lines.join('\n') +
-          (sav ? (ar ? `\nالخيار الأول يوفر ${Math.round(sav.km_avoided_round_trip)} كم ذهابًا وإيابًا و${sav.days_saved} يومًا مقارنة بأفضل خيار سفر.` : `\nThe first option avoids ${Math.round(sav.km_avoided_round_trip)} km round trip and ${sav.days_saved} days versus the best travel option.`) : '') +
-          (ar ? '\nالقرار للطبيب المعالج.' : '\nThe treating clinician decides.');
+          (sav ? (ar ? `\nالخيار الأول يوفّر ${Math.round(sav.km_avoided_round_trip)} كم ذهابًا وإيابًا، وتُجرى العملية أبكر بـ ${D(sav.days_saved, 'day')} مقارنة بأفضل خيار يتطلب السفر.` : `\nThe first option avoids ${Math.round(sav.km_avoided_round_trip)} km round trip and ${sav.days_saved} days versus the best travel option.`) : '') +
+          (ar ? '\nالقرار النهائي للطبيب المعالج.' : '\nThe treating clinician decides.');
         const docs = call('search_documents', { query: 'remote privileges preflight' }, () => searchDocuments(ar ? 'امتيازات الجراحة عن بعد الفحص قبل البدء' : 'remote privileges preflight', 2).map((h) => h.doc.id + ' ' + h.section.en));
         void docs;
         searchDocuments(ar ? 'امتيازات الجراحة عن بعد الفحص قبل البدء' : 'remote privileges preflight', 2).forEach(cite);
@@ -149,8 +150,8 @@
         .map((f) => ({ id: f.id, km: Math.round(A.haversineKm([c.lat, c.lon], [f.lat, f.lon])), readiness: Math.round(S.readiness(f.id).score ?? 0), days: S.slotDays(f.id) }))
         .sort((a, b) => a.km - b.km).slice(0, 3));
       if (!list.length) { res.text = ar ? 'لا تتوفر بيانات لهذا السؤال.' : 'No data is available for this question.'; return res; }
-      res.text = (ar ? `أقرب المستشفيات التي تجري ${proc.ar} روبوتيًا من ${c.ar}:\n` : `Nearest hospitals doing robotic ${proc.en} from ${c.en}:\n`) +
-        list.map((x, i) => (ar ? `${i + 1}. ${fname(x.id)}: ${x.km} كم، الجاهزية ${x.readiness}، أقرب موعد بعد ${x.days} يومًا` : `${i + 1}. ${fname(x.id)}: ${x.km} km, readiness ${x.readiness}, earliest slot in ${x.days} days`)).join('\n');
+      res.text = (ar ? `أقرب المستشفيات إلى ${c.ar} التي تُجري ${proc.ar} بالروبوت:\n` : `Nearest hospitals doing robotic ${proc.en} from ${c.en}:\n`) +
+        list.map((x, i) => (ar ? `${i + 1}. ${fname(x.id)}: يبعد ${x.km} كم، ودرجة الجاهزية ${x.readiness}، وأقرب موعد بعد ${D(x.days, 'day')}` : `${i + 1}. ${fname(x.id)}: ${x.km} km, readiness ${x.readiness}, earliest slot in ${x.days} days`)).join('\n');
       res.mapActions.push({ type: 'fly_to', center: [c.lon, c.lat], zoom: 5.5 }, { type: 'highlight', facility_ids: list.map((x) => x.id) });
       return finish(res, ar);
     }
@@ -178,9 +179,9 @@
           .filter((x) => x.util !== null && x.util * 100 < thr).map((x) => ({ id: x.id, util_pct: Math.round(x.util * 100) })),
       }));
       res.text = r.facilities.length
-        ? (ar ? `المستشفيات ذات البرامج الروبوتية التي يقل استخدام الروبوت فيها عن ${thr}٪ خلال آخر 90 يومًا:\n` : `Robotic-program hospitals with robot utilization under ${thr}% over the last 90 days:\n`) +
+        ? (ar ? `المستشفيات التي تقل نسبة تشغيل الروبوت فيها عن ${thr}٪ خلال آخر 90 يومًا:\n` : `Robotic-program hospitals with robot utilization under ${thr}% over the last 90 days:\n`) +
           r.facilities.map((x) => `• ${fname(x.id)}: ${x.util_pct}٪`.replace('٪', ar ? '٪' : '%')).join('\n')
-        : (ar ? `لا توجد مستشفيات يقل فيها الاستخدام عن ${thr}٪.` : `No hospitals are under ${thr}%.`);
+        : (ar ? `لا توجد مستشفيات تقل فيها نسبة التشغيل عن ${thr}٪.` : `No hospitals are under ${thr}%.`);
       res.mapActions.push({ type: 'highlight', facility_ids: r.facilities.map((x) => x.id) });
       if (r.facilities[0]) { const f = db.facById[r.facilities[0].id]; res.mapActions.push({ type: 'fly_to', center: [f.lon, f.lat], zoom: 6 }); }
       return finish(res, ar);
@@ -191,9 +192,9 @@
       const days = numberIn(question) ?? 30;
       const r = call('alerts', { kind: 'licence', within_days: days }, () => ({ within_days: days, surgeons: db.staff.filter((s) => s.role === 'surgeon' && s.licence_expires_day <= days).map((s) => ({ id: s.id, days: s.licence_expires_day, facility: s.facility, planned_after: db.surgeries.filter((x) => x.s === s.id && x.status === 'planned' && x.day > s.licence_expires_day).length })) }));
       res.text = r.surgeons.length
-        ? (ar ? `الجراحون الذين تنتهي رخصهم خلال ${days} يومًا:\n` : `Surgeons whose licences expire within ${days} days:\n`) +
-          r.surgeons.map((x) => { const s = db.staffById[x.id]; return ar ? `• ${s.name_ar} (${fname(x.facility)}): بعد ${x.days} يومًا، و${x.planned_after} عمليات مجدولة بعد الانتهاء` : `• ${s.name_en} (${fname(x.facility)}): in ${x.days} days, ${x.planned_after} planned cases after expiry`; }).join('\n')
-        : (ar ? 'لا توجد رخص تنتهي في هذه الفترة.' : 'No licences expire in this period.');
+        ? (ar ? `الجراحون الذين تنتهي تراخيصهم المهنية خلال ${D(days, 'day')}:\n` : `Surgeons whose licences expire within ${days} days:\n`) +
+          r.surgeons.map((x) => { const s = db.staffById[x.id]; return ar ? `• ${s.name_ar} (${fname(x.facility)}): ينتهي بعد ${D(x.days, 'day')}، ولديه ${D(x.planned_after, 'case')} مجدولة بعد تاريخ الانتهاء` : `• ${s.name_en} (${fname(x.facility)}): in ${x.days} days, ${x.planned_after} planned cases after expiry`; }).join('\n')
+        : (ar ? 'لا توجد تراخيص تنتهي خلال هذه الفترة.' : 'No licences expire in this period.');
       searchDocuments('licence expiry', 1).forEach(cite);
       return finish(res, ar);
     }
@@ -205,7 +206,7 @@
         return { count: ws.length, p1: ws.filter((w) => w.priority === 'P1').length, median_wait_days: A.median(ws.map((w) => -w.referred_day)) };
       });
       const where = region ? (ar ? ` في ${region.ar}` : ` in ${region.en}`) : '';
-      res.text = ar ? `قائمة الانتظار${where}: ${r.count} مريضًا، منهم ${r.p1} بأولوية P1، ومتوسط (وسيط) الانتظار ${r.median_wait_days} يومًا.` : `Waitlist${where}: ${r.count} patients, ${r.p1} at priority P1, median wait ${r.median_wait_days} days.`;
+      res.text = ar ? `قائمة الانتظار${where}: ${D(r.count, 'patient')}، منهم ${r.p1} بالأولوية القصوى P1، ومدة الانتظار المعتادة ${D(r.median_wait_days, 'day')}.` : `Waitlist${where}: ${r.count} patients, ${r.p1} at priority P1, median wait ${r.median_wait_days} days.`;
       res.mapActions.push({ type: 'show_layer', layer: 'waitlist_heat', visible: true });
       return finish(res, ar);
     }
@@ -214,21 +215,21 @@
     if (has(question, ['تغطيه', 'فجوه', 'الفجوات', 'coverage', 'gap', 'next robot', 'الروبوت القادم', 'نضع'])) {
       const cov = call('equity_metrics', { metric: 'coverage_200km', radius_km: 200 }, () => ({ radius_km: 200, regions: S.equity('coverage_200km').sort((a, b) => a.value - b.value).slice(0, 3).map((x) => ({ region: x.region, pct: Math.round(x.value * 100) })) }));
       const nr = call('next_robot', { radius_km: 200, top_n: 1 }, () => S.nextRobot(200, 1)[0]);
-      res.text = (ar ? 'أقل المناطق تغطية (سكان ضمن 200 كم من موقع روبوتي نشط):\n' : 'Lowest coverage (population within 200 km of an active robotic site):\n') +
+      res.text = (ar ? 'أقل المناطق تغطية (نسبة السكان على بُعد 200 كم أو أقل من مستشفى يُجري الجراحة الروبوتية):\n' : 'Lowest coverage (population within 200 km of an active robotic site):\n') +
         cov.regions.map((x) => `• ${ar ? db.regionByCode[x.region].ar : db.regionByCode[x.region].en}: ${x.pct}${ar ? '٪' : '%'}`).join('\n') +
-        (nr ? (ar ? `\nأفضل موقع للروبوت القادم: ${fname(nr.facility)} — يغطي ${nr.population_covered.toLocaleString('en')} نسمة و${nr.waitlist_covered} مريضًا في قائمة الانتظار.` : `\nBest site for the next robot: ${fname(nr.facility)} — covers ${nr.population_covered.toLocaleString('en')} people and ${nr.waitlist_covered} waitlisted patients.`) : '');
+        (nr ? (ar ? `\nأنسب موقع للروبوت القادم: ${fname(nr.facility)}، ويقرّب الخدمة من ${nr.population_covered.toLocaleString('en')} نسمة و${D(nr.waitlist_covered, 'patient')} في قائمة الانتظار.` : `\nBest site for the next robot: ${fname(nr.facility)} — covers ${nr.population_covered.toLocaleString('en')} people and ${nr.waitlist_covered} waitlisted patients.`) : '');
       res.mapActions.push({ type: 'set_metric', metric: 'coverage_200km' });
       if (nr) { const f = db.facById[nr.facility]; res.mapActions.push({ type: 'fly_to', center: [f.lon, f.lat], zoom: 6 }, { type: 'highlight', facility_ids: [f.id] }); }
       return finish(res, ar);
     }
 
-    res.text = ar ? 'لا تتوفر بيانات لهذا السؤال. يمكنني الإجابة عن القدرات الروبوتية والتوجيه والجاهزية والجودة ووثائق البروتوكول.' : 'No data is available for this question. I can answer about robotic capacity, routing, readiness, quality and protocol documents.';
+    res.text = ar ? 'لا تتوفر بيانات لهذا السؤال. أستطيع الإجابة عن أماكن الجراحة الروبوتية، وتوجيه المرضى، وجاهزية المستشفيات، والجودة، وأدلة الإجراءات.' : 'No data is available for this question. I can answer about robotic capacity, routing, readiness, quality and protocol documents.';
     return res;
   }
 
   function finish(res, ar) {
     if (!numbersTraceable(res.text, [res.toolResults, res.citations.map((c) => c.section), res.names])) {
-      res.text = ar ? 'عذرًا، لم أتمكن من التحقق من جميع الأرقام في الإجابة، لذلك لن أعرضها.' : 'Sorry, I could not verify every number in the answer, so I will not show it.';
+      res.text = ar ? 'عذرًا، لم أتمكن من التأكد من صحة جميع الأرقام في الإجابة، لذلك لن أعرضها.' : 'Sorry, I could not verify every number in the answer, so I will not show it.';
       res.mapActions = [];
     }
     return res;

@@ -78,51 +78,52 @@
     ['URO-PN', 'استئصال الكلية الجزئي', 'Partial nephrectomy', 170, 0.07, false, 3],
     ['URO-RN', 'استئصال الكلية الجذري', 'Radical nephrectomy', 160, 0.06, false, 2],
     ['URO-RC', 'استئصال المثانة الجذري', 'Radical cystectomy', 330, 0.12, false, 1],
-    ['URO-PYE', 'رأب الحويضة', 'Pyeloplasty', 150, 0.04, false, 1],
+    ['URO-PYE', 'إصلاح تضيّق الحالب (رأب الحويضة)', 'Pyeloplasty', 150, 0.04, false, 1],
     ['URO-LDN', 'استئصال الكلية من متبرع حي', 'Living-donor nephrectomy', 170, 0.04, false, 1],
     ['GEN-SLV', 'تكميم المعدة', 'Sleeve gastrectomy', 90, 0.04, true, 5],
     ['GEN-RYGB', 'تحويل مسار المعدة', 'Roux-en-Y gastric bypass', 140, 0.06, false, 2],
     ['GEN-CHOL', 'استئصال المرارة', 'Cholecystectomy', 60, 0.04, true, 4],
     ['GEN-IHR', 'إصلاح الفتق الإربي', 'Inguinal hernia repair', 70, 0.04, true, 3],
     ['GEN-VHR', 'إصلاح الفتق البطني', 'Ventral hernia repair', 100, 0.05, true, 2],
-    ['GEN-HHR', 'إصلاح فتق الحجاب الحاجز مع تثنية القاع', 'Hiatal hernia repair with fundoplication', 130, 0.05, true, 1],
+    ['GEN-HHR', 'إصلاح فتق الحجاب الحاجز مع ربط المعدة', 'Hiatal hernia repair with fundoplication', 130, 0.05, true, 1],
     ['CRS-RC', 'استئصال القولون الأيمن', 'Right colectomy', 170, 0.09, false, 2],
     ['CRS-LC', 'استئصال القولون الأيسر', 'Left colectomy', 190, 0.1, false, 2],
     ['CRS-LAR', 'الاستئصال الأمامي المنخفض للمستقيم', 'Low anterior resection', 240, 0.12, false, 2],
     ['HPB-ESO', 'استئصال المريء', 'Esophagectomy', 360, 0.12, false, 1],
     ['HPB-GAS', 'استئصال المعدة', 'Gastrectomy', 240, 0.1, false, 1],
-    ['HPB-PD', 'استئصال رأس البنكرياس والاثني عشر', 'Pancreaticoduodenectomy', 420, 0.12, false, 1],
-    ['HPB-DP', 'استئصال البنكرياس القاصي', 'Distal pancreatectomy', 220, 0.1, false, 1],
+    ['HPB-PD', 'عملية ويبل (استئصال رأس البنكرياس)', 'Pancreaticoduodenectomy', 420, 0.12, false, 1],
+    ['HPB-DP', 'استئصال ذيل البنكرياس', 'Distal pancreatectomy', 220, 0.1, false, 1],
     ['HPB-LR', 'استئصال جزء من الكبد', 'Liver resection', 260, 0.1, false, 1],
     ['GYN-HYS', 'استئصال الرحم', 'Hysterectomy', 120, 0.04, true, 4],
     ['GYN-MYO', 'استئصال الأورام الليفية', 'Myomectomy', 140, 0.04, false, 2],
-    ['GYN-SCP', 'تثبيت المهبل بالعجز', 'Sacrocolpopexy', 170, 0.05, false, 1],
-    ['GYN-ECS', 'تحديد مرحلة سرطان بطانة الرحم', 'Endometrial cancer staging', 180, 0.07, false, 1],
+    ['GYN-SCP', 'إصلاح هبوط الرحم والمهبل', 'Sacrocolpopexy', 170, 0.05, false, 1],
+    ['GYN-ECS', 'جراحة سرطان بطانة الرحم وتحديد مرحلته', 'Endometrial cancer staging', 180, 0.07, false, 1],
     ['THX-LOB', 'استئصال فص رئوي', 'Lobectomy', 200, 0.08, true, 4],
     ['THX-SEG', 'استئصال قطعة رئوية', 'Segmentectomy', 190, 0.07, false, 2],
     ['THX-PNE', 'استئصال الرئة', 'Pneumonectomy', 260, 0.12, true, 1],
     ['THX-THY', 'استئصال الغدة الزعترية', 'Thymectomy', 150, 0.05, false, 1],
     ['CAR-MVR', 'إصلاح الصمام التاجي', 'Mitral valve repair', 280, 0.1, false, 1],
-    ['HNS-TORS', 'الجراحة الروبوتية عبر الفم', 'Transoral robotic surgery', 150, 0.07, false, 1],
+    ['HNS-TORS', 'جراحة روبوتية عبر الفم (الحلق واللوزتين)', 'Transoral robotic surgery', 150, 0.07, false, 1],
     ['HNS-THY', 'استئصال الغدة الدرقية', 'Thyroidectomy', 120, 0.04, false, 2],
-    ['TRN-KTX', 'زراعة الكلى الروبوتية', 'Robotic kidney transplant', 240, 0.1, false, 1],
+    ['TRN-KTX', 'زراعة كلية بالروبوت', 'Robotic kidney transplant', 240, 0.1, false, 1],
   ];
 
   const SECTORS = {
-    moh_cluster: { ar: 'تجمع صحي', en: 'Health cluster' },
-    ngha: { ar: 'الشؤون الصحية بالحرس الوطني', en: 'National Guard' },
-    university: { ar: 'جامعي', en: 'University' },
-    specialist: { ar: 'تخصصي', en: 'Specialist' },
-    military: { ar: 'عسكري', en: 'Military' },
-    private: { ar: 'خاص', en: 'Private' },
+    moh_cluster: { ar: 'تجمع صحي (وزارة الصحة)', en: 'Health cluster' },
+    ngha: { ar: 'الشؤون الصحية بوزارة الحرس الوطني', en: 'National Guard' },
+    university: { ar: 'مستشفى جامعي', en: 'University' },
+    specialist: { ar: 'مستشفى تخصصي', en: 'Specialist' },
+    military: { ar: 'الخدمات الطبية العسكرية', en: 'Military' },
+    private: { ar: 'قطاع خاص', en: 'Private' },
   };
   const TYPE_BY_SECTOR = {
-    moh_cluster: ['مستشفى', 'General Hospital'],
-    ngha: ['مدينة طبية', 'Medical City'],
-    university: ['المدينة الطبية الجامعية', 'University Medical City'],
-    specialist: ['مستشفى تخصصي', 'Specialist Hospital'],
-    military: ['مستشفى عسكري', 'Military Hospital'],
-    private: ['مستشفى خاص', 'Private Hospital'],
+    // Arabic name pattern: {city} is replaced by the city name (Saudi naming style).
+    moh_cluster: ['مستشفى {city} العام', 'General Hospital'],
+    ngha: ['مدينة {city} الطبية', 'Medical City'],
+    university: ['المدينة الطبية الجامعية ب{city}', 'University Medical City'],
+    specialist: ['مستشفى {city} التخصصي', 'Specialist Hospital'],
+    military: ['مستشفى {city} العسكري', 'Military Hospital'],
+    private: ['مستشفى {city} الأهلي', 'Private Hospital'],
   };
 
   /* Key facilities: [id, city, sector, beds, role, robots, specialties, robot util target] */
@@ -232,7 +233,7 @@
       const key = sector + city.id;
       nameCount[key] = (nameCount[key] || 0) + 1;
       const sfx = nameCount[key] > 1 ? ' ' + nameCount[key] : '';
-      return { name_ar: `${tAr} ${city.ar}${sfx} (تجريبي)`, name_en: `${city.en} ${tEn}${sfx} (Demo)` };
+      return { name_ar: `${tAr.replace('{city}', city.ar)}${sfx} (تجريبي)`, name_en: `${city.en} ${tEn}${sfx} (Demo)` };
     }
     function addFacility(id, cityId, sector, beds, role, specialties, utilTarget) {
       const city = cityById[cityId];
@@ -489,7 +490,7 @@
 
     /* ---------- Instruments and consumables ---------- */
     const instruments = [];
-    const KINDS = [['Large needle driver', 'ماسك إبر كبير'], ['Monopolar scissors', 'مقص أحادي القطب'], ['Fenestrated bipolar', 'ملقط ثنائي القطب'], ['Cadiere forceps', 'ملقط كادير']];
+    const KINDS = [['Large needle driver', 'ماسك إبر كبير'], ['Monopolar scissors', 'مقص كيّ أحادي القطب'], ['Fenestrated bipolar', 'ملقط كيّ ثنائي القطب'], ['Cadiere forceps', 'ملقط كادير']];
     for (const r of robots) {
       for (const [k, kAr] of KINDS) instruments.push({ id: `${r.id}-${k.split(' ')[0].slice(0, 3).toUpperCase()}`, robot: r.id, kind: k, kind_ar: kAr, max_uses: 10, uses_remaining: ibetween(3, 10) });
     }
@@ -498,10 +499,10 @@
     STORIES.S4_ROBOT_ID = s4Robot.id;
 
     const SKUS = [
-      { sku: 'STP-45', name_en: 'Stapler reload 45 mm', name_ar: 'خرطوشة دباسة 45 مم', critical: true, use: { GEN: 3, CRS: 4, THX: 4, HPB: 5 } },
+      { sku: 'STP-45', name_en: 'Stapler reload 45 mm', name_ar: 'عبوة دباسة جراحية 45 مم', critical: true, use: { GEN: 3, CRS: 4, THX: 4, HPB: 5 } },
       { sku: 'DRP-ARM', name_en: 'Robotic arm drape', name_ar: 'غطاء ذراع الروبوت', critical: true, use: { '*': 4 } },
-      { sku: 'TRC-8', name_en: 'Trocar seal 8 mm', name_ar: 'سدادة مبزل 8 مم', critical: false, use: { '*': 3 } },
-      { sku: 'CLP-L', name_en: 'Clip applier cartridge', name_ar: 'خرطوشة مشابك', critical: false, use: { URO: 2, GYN: 1, CRS: 2 } },
+      { sku: 'TRC-8', name_en: 'Trocar seal 8 mm', name_ar: 'صمام منفذ جراحي (تروكار) 8 مم', critical: false, use: { '*': 3 } },
+      { sku: 'CLP-L', name_en: 'Clip applier cartridge', name_ar: 'عبوة مشابك جراحية', critical: false, use: { URO: 2, GYN: 1, CRS: 2 } },
     ];
     const consumables = [];
     for (const f of facilities.filter((x) => robotsAt(x.id).length)) {

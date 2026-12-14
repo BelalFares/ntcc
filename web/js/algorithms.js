@@ -230,10 +230,30 @@
     }
   }
 
+  /* Arabic counted nouns: 1 → "يوم واحد", 2 → "يومان", 3–10 → "5 أيام", 11–99 → "14 يومًا", else "100 يوم". */
+  const AR_UNITS = {
+    day: ['يوم واحد', 'يومان', 'أيام', 'يومًا', 'يوم'],
+    case: ['عملية واحدة', 'عمليتان', 'عمليات', 'عملية', 'عملية'],
+    hour: ['ساعة واحدة', 'ساعتان', 'ساعات', 'ساعة', 'ساعة'],
+    patient: ['مريض واحد', 'مريضان', 'مرضى', 'مريضًا', 'مريض'],
+    use: ['استخدام واحد', 'استخدامان', 'استخدامات', 'استخدامًا', 'استخدام'],
+  };
+  function arCount(n, unit, fmtNum = String) {
+    const f = AR_UNITS[unit];
+    const k = Math.abs(n);
+    if (!Number.isInteger(k)) return `${fmtNum(n)} ${f[4]}`;
+    if (k === 1) return f[0];
+    if (k === 2) return f[1];
+    const r = k % 100;
+    if (r >= 3 && r <= 10) return `${fmtNum(n)} ${f[2]}`;
+    if (r >= 11) return `${fmtNum(n)} ${f[3]}`;
+    return `${fmtNum(n)} ${f[4]}`;
+  }
+
   NTCC.CONFIG = CONFIG;
   NTCC.algo = {
     mulberry32, haversineKm, readinessFromComponents, readinessBand, shrunkRate, funnelLimits,
     maintenanceRisk, routingWeights, experienceValue, normalizeArabic, median, fitLearningCurve,
-    pathStatus, SessionStateMachine,
+    pathStatus, SessionStateMachine, arCount,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

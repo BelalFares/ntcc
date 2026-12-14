@@ -53,6 +53,9 @@
   const pname = (code) => nm(db.procByCode[code]);
   const sname = (id) => nm(db.staffById[id]);
   const dateOf = (day) => new Intl.DateTimeFormat(locale(), { day: 'numeric', month: 'short', timeZone: 'Asia/Riyadh' }).format(N.data.dayDate(day));
+  /* Counted noun: Arabic grammar for numbers, plain plural in English. */
+  const EN_UNITS = { day: ['day', 'days'], case: ['case', 'cases'], hour: ['hour', 'hours'], patient: ['patient', 'patients'], use: ['use', 'uses'] };
+  const cnt = (n, unit) => (ar() ? A.arCount(n, unit, (x) => fmt(x, Number.isInteger(x) ? 0 : 1)) : `${fmt(n, Number.isInteger(n) ? 0 : 1)} ${EN_UNITS[unit][n === 1 ? 0 : 1]}`);
   const ICON = { green: '✔', amber: '▲', red: '✖', grey: '○' };
   const st = (band, label) => `<span class="st ${band || 'grey'}">${ICON[band || 'grey']} ${esc(label)}</span>`;
   const bandOf = (v, good, warn, higherIsBetter = true) => (higherIsBetter ? (v >= good ? 'green' : v >= warn ? 'amber' : 'red') : v <= good ? 'green' : v <= warn ? 'amber' : 'red');
@@ -440,9 +443,9 @@
       const sym = (shape, label) => `<div class="row small" style="gap:6px;margin-block:2px">${shape}<span>${esc(label)}</span></div>`;
       $('#legendBox').innerHTML = (reg ? `<b class="small">${esc(t('metric.' + mapState.metric))}</b><div class="legend-steps">${reg.pal.map((c) => `<i style="background:${c}"></i>`).join('')}</div><div class="legend-ends"><span class="num">${esc(metricFmt(mapState.metric, reg.lo))}</span><span class="num">${esc(metricFmt(mapState.metric, reg.hi))}</span></div>` : '') +
         `<div style="margin-block-start:8px">` +
-        sym(`<span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:var(--muted)"></span>`, ar() ? 'مركز تحكم' : 'Console hub') +
-        sym(`<span style="display:inline-block;width:10px;height:10px;transform:rotate(45deg);background:var(--muted)"></span>`, ar() ? 'موقع جراحة عن بعد' : 'Telesurgery remote site') +
-        sym(`<span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:var(--muted)"></span>`, ar() ? 'برنامج روبوتي' : 'Robotic program') +
+        sym(`<span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:var(--muted)"></span>`, ar() ? 'مركز تحكم (موقع الجراح)' : 'Console hub') +
+        sym(`<span style="display:inline-block;width:10px;height:10px;transform:rotate(45deg);background:var(--muted)"></span>`, ar() ? 'مستشفى يستقبل الجراحة عن بُعد' : 'Telesurgery remote site') +
+        sym(`<span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:var(--muted)"></span>`, ar() ? 'مستشفى لديه جراحة روبوتية' : 'Robotic program') +
         `<div class="row small" style="gap:8px;margin-block-start:4px">${st('green', t('band.green'))}${st('amber', t('band.amber'))}${st('red', t('band.red'))}</div></div>`;
       if (mapState.center || state.hajj || state.role === 'facility_director') map._userMoved = true;
       if (mapState.center) { map.flyTo([mapState.center[1], mapState.center[0]], mapState.zoom || 6, { duration: 1.2 }); mapState = { ...mapState, center: null }; }
@@ -472,11 +475,11 @@
   function alertText(a) {
     const d = a.data;
     switch (a.kind) {
-      case 'instrument': return ar() ? `${d.kind_ar}: متبقٍ ${fmt(d.uses)} استخدام والروبوت ${a.robot} محجوز (${fmt(d.booked)} حالة خلال يومين)` : `${d.kind}: ${fmt(d.uses)} use left, robot ${a.robot} booked (${fmt(d.booked)} cases in 2 days)`;
-      case 'consumable': return ar() ? `${d.name_ar}: ${fmt(d.days, 1)} يوم تغطية` : `${d.name_en}: ${fmt(d.days, 1)} days of cover`;
-      case 'maintenance': return ar() ? `${a.robot}: ${t('status.' + d.status)} · خطر ${fmt(d.risk, 2)} · صيانة ${d.due <= 7 ? 'بعد ' + fmt(d.due) + ' يوم' : ''}` : `${a.robot}: ${t('status.' + d.status)} · risk ${fmt(d.risk, 2)}${d.due <= 7 ? ' · service in ' + fmt(d.due) + ' days' : ''}`;
-      case 'licence': return ar() ? `${sname(a.staff)}: ينتهي الترخيص بعد ${fmt(d.days)} يومًا · ${fmt(d.planned_after)} عمليات مجدولة بعده` : `${sname(a.staff)}: licence expires in ${fmt(d.days)} days · ${fmt(d.planned_after)} planned cases after`;
-      case 'privilege': return ar() ? `${sname(a.staff)}: امتياز ${pname(d.procedure)} ينتهي بعد ${fmt(d.days)} يومًا` : `${sname(a.staff)}: ${pname(d.procedure)} privilege expires in ${fmt(d.days)} days`;
+      case 'instrument': return ar() ? `${d.kind_ar}: بقي ${cnt(d.uses, 'use')} فقط، والروبوت ${a.robot} عليه ${cnt(d.booked, 'case')} خلال اليومين القادمين` : `${d.kind}: ${fmt(d.uses)} use left, robot ${a.robot} booked (${fmt(d.booked)} cases in 2 days)`;
+      case 'consumable': return ar() ? `${d.name_ar}: المخزون يكفي ${cnt(d.days, 'day')} فقط` : `${d.name_en}: ${fmt(d.days, 1)} days of cover`;
+      case 'maintenance': return ar() ? `${a.robot}: ${t('status.' + d.status)} · احتمال العطل ${fmtPct(d.risk)}${d.due <= 7 ? ' · الصيانة بعد ' + cnt(d.due, 'day') : ''}` : `${a.robot}: ${t('status.' + d.status)} · risk ${fmt(d.risk, 2)}${d.due <= 7 ? ' · service in ' + fmt(d.due) + ' days' : ''}`;
+      case 'licence': return ar() ? `${sname(a.staff)}: ينتهي ترخيصه المهني بعد ${cnt(d.days, 'day')}، ولديه ${cnt(d.planned_after, 'case')} مجدولة بعد ذلك` : `${sname(a.staff)}: licence expires in ${fmt(d.days)} days · ${fmt(d.planned_after)} planned cases after`;
+      case 'privilege': return ar() ? `${sname(a.staff)}: ينتهي امتيازه السريري لإجراء ${pname(d.procedure)} بعد ${cnt(d.days, 'day')}` : `${sname(a.staff)}: ${pname(d.procedure)} privilege expires in ${fmt(d.days)} days`;
       default: return a.kind;
     }
   }
@@ -516,24 +519,24 @@
     const rd = S.readiness(fid);
     const rs = db.robots.filter((r) => r.facility === fid);
     const head = `<div class="${drawer ? 'dh' : 'row'}"><div><div class="muted small">${esc(t('q.facility'))}</div><h2>${esc(nm(f))}</h2>
-      <div class="row small muted">${esc(nm(db.sectors[f.sector]))} · ${esc(rname(f.region))} · ${fmt(f.beds)} ${ar() ? 'سرير' : 'beds'} · ${f.id}${f.telesurgery_role !== 'none' ? ' · ' + esc(f.telesurgery_role === 'console_hub' ? (ar() ? 'مركز تحكم' : 'console hub') : ar() ? 'موقع جراحة عن بعد' : 'remote site') : ''}</div></div><span class="sep"></span>${drawer ? `<a class="btn small" href="#/facility/${fid}">↗</a><button class="btn" data-x>✕</button>` : ''}</div>`;
+      <div class="row small muted">${esc(nm(db.sectors[f.sector]))} · ${esc(rname(f.region))} · ${fmt(f.beds)} ${ar() ? 'سرير' : 'beds'} · ${f.id}${f.telesurgery_role !== 'none' ? ' · ' + esc(f.telesurgery_role === 'console_hub' ? (ar() ? 'مركز تحكم (موقع الجراح)' : 'console hub') : ar() ? 'مستشفى يستقبل الجراحة عن بُعد' : 'remote site') : ''}</div></div><span class="sep"></span>${drawer ? `<a class="btn small" href="#/facility/${fid}">↗</a><button class="btn" data-x>✕</button>` : ''}</div>`;
     if (rd.score === null) return head + `<div class="${drawer ? 'db' : ''}"><div class="panel">${st('grey', t('band.none'))}<p class="muted">${esc(t('no_program'))}</p></div></div>`;
     const comps = Object.entries(rd.components);
     const sum = comps.reduce((s, [, c]) => s + c.contribution, 0);
     const readiness = `<div class="panel"><h2>${esc(t('readiness'))} ${info('readiness')}</h2>
       <div class="row" style="gap:16px;align-items:flex-end"><div class="score-big num">${fmt(rd.score)}</div>${st(rd.band, t('band.' + rd.band))}<span class="small muted num">Σ = ${fmt(sum, 1)}</span></div>
-      <table style="margin-block-start:8px"><tr><th></th><th>${ar() ? 'القيمة' : 'Value'}</th><th>${ar() ? 'الوزن' : 'Weight'}</th><th>${ar() ? 'المساهمة' : 'Points'}</th></tr>
+      <table style="margin-block-start:8px"><tr><th></th><th>${ar() ? 'القيمة' : 'Value'}</th><th>${ar() ? 'الوزن' : 'Weight'}</th><th>${ar() ? 'النقاط' : 'Points'}</th></tr>
       ${comps.map(([k, c]) => `<tr><td>${esc(t('comp.' + k))}</td><td style="min-inline-size:140px"><div class="row"><div class="bar" style="flex:1"><i style="inline-size:${(c.value * 100).toFixed(0)}%;background:${c.value >= 0.8 ? 'var(--green)' : c.value >= 0.6 ? 'var(--amber)' : 'var(--red)'}"></i></div><span class="num small">${fmtPct(c.value)}</span></div></td><td class="num">${fmt(c.weight)}</td><td class="num">${fmt(c.contribution, 1)}</td></tr>`).join('')}
       </table></div>`;
     const robots = `<div class="panel"><h2>${esc(t('robots'))}</h2><table><tr><th>ID</th><th>${ar() ? 'المنصة' : 'Platform'}</th><th>${ar() ? 'الحالة' : 'Status'}</th><th>${esc(t('util90'))}</th><th>${esc(t('risk'))}</th><th>${esc(t('next_service'))}</th></tr>
-      ${rs.map((r) => { const u = S.robotUtilization(r.id, -90, -1); const risk = S.maintenanceRisk(r); return `<tr><td class="num">${r.id}</td><td>${esc(r.platform)}</td><td>${st(r.status === 'down' ? 'red' : r.status === 'maintenance' ? 'amber' : 'green', t('status.' + r.status))}</td><td class="num">${fmtPct(u)} ${u < CFG.assets.idle_max ? st('amber', t('idle')) : u > CFG.assets.overloaded_min ? st('red', t('overloaded')) : ''}</td><td class="num">${fmt(risk, 2)}</td><td class="num">${esc(t('in_days', { n: fmt(r.next_service_day) }))}</td></tr>`; }).join('')}</table>
+      ${rs.map((r) => { const u = S.robotUtilization(r.id, -90, -1); const risk = S.maintenanceRisk(r); return `<tr><td class="num">${r.id}</td><td>${esc(r.platform)}</td><td>${st(r.status === 'down' ? 'red' : r.status === 'maintenance' ? 'amber' : 'green', t('status.' + r.status))}</td><td class="num">${fmtPct(u)} ${u < CFG.assets.idle_max ? st('amber', t('idle')) : u > CFG.assets.overloaded_min ? st('red', t('overloaded')) : ''}</td><td class="num">${fmt(risk, 2)}</td><td class="num">${esc((ar() ? 'بعد ' + cnt(r.next_service_day, 'day') : t('in_days', { n: fmt(r.next_service_day) })))}</td></tr>`; }).join('')}</table>
       <h3>${esc(t('instruments'))}</h3><table>${db.instruments.filter((i) => rs.some((r) => r.id === i.robot)).sort((a, b) => a.uses_remaining - b.uses_remaining).slice(0, 5).map((i) => `<tr><td class="num">${i.robot}</td><td>${esc(ar() ? i.kind_ar : i.kind)}</td><td>${st(i.uses_remaining <= 1 ? 'red' : i.uses_remaining <= 3 ? 'amber' : 'green', fmt(i.uses_remaining) + ' / ' + fmt(i.max_uses) + ' ' + t('uses_left'))}</td></tr>`).join('')}</table>
-      <h3>${esc(t('consumables'))}</h3><table>${db.consumables.filter((c) => c.facility === fid).map((c) => { const dc = S.daysOfCover(fid, c.sku); return `<tr><td class="num">${c.sku}</td><td>${esc(ar() ? c.name_ar : c.name_en)}${c.critical ? ' <span class="muted small">(' + (ar() ? 'حرج' : 'critical') + ')</span>' : ''}</td><td>${st(dc <= 7 ? 'red' : dc <= 14 ? 'amber' : 'green', fmt(dc, 1) + ' ' + t('days_cover'))}</td></tr>`; }).join('')}</table></div>`;
+      <h3>${esc(t('consumables'))}</h3><table>${db.consumables.filter((c) => c.facility === fid).map((c) => { const dc = S.daysOfCover(fid, c.sku); return `<tr><td class="num">${c.sku}</td><td>${esc(ar() ? c.name_ar : c.name_en)}${c.critical ? ' <span class="muted small">(' + (ar() ? 'أساسي' : 'critical') + ')</span>' : ''}</td><td>${st(dc <= 7 ? 'red' : dc <= 14 ? 'amber' : 'green', fmt(dc, 1) + ' ' + t('days_cover'))}</td></tr>`; }).join('')}</table></div>`;
     const surgeons = db.staff.filter((s) => s.facility === fid && s.role === 'surgeon');
     const counts = ['anesthetist', 'bedside_assistant', 'nurse', 'technician'].map((r) => [r, db.staff.filter((s) => s.facility === fid && s.role === r).length]);
     const team = `<div class="panel"><h2>${esc(t('team'))}</h2><table><tr><th>${ar() ? 'الجراح' : 'Surgeon'}</th><th>${ar() ? 'التخصص' : 'Specialty'}</th><th>${ar() ? 'المستوى' : 'Level'}</th><th>${esc(t('cases'))}</th><th>${esc(t('licence'))}</th></tr>
-      ${surgeons.map((s) => `<tr><td>${esc(nm(s))}</td><td class="small">${esc(nm(db.specialties[s.specialty]))}</td><td>${esc(t('level.' + s.level))}</td><td class="num">${fmt(S.surgeonVolume(s.id))}</td><td>${s.licence_expires_day <= 60 ? st(s.licence_expires_day <= 30 ? 'red' : 'amber', t('in_days', { n: fmt(s.licence_expires_day) })) : st('green', ar() ? 'ساري' : 'valid')}</td></tr>`).join('')}</table>
-      <div class="row small muted" style="margin-block-start:8px">${counts.map(([r, n]) => `<span>${esc({ anesthetist: ar() ? 'تخدير' : 'Anesthetists', bedside_assistant: ar() ? 'مساعدو السرير' : 'Bedside assistants', nurse: ar() ? 'تمريض' : 'Nurses', technician: ar() ? 'فنيون' : 'Technicians' }[r])}: <b class="num">${fmt(n)}</b></span>`).join(' · ')}</div></div>`;
+      ${surgeons.map((s) => `<tr><td>${esc(nm(s))}</td><td class="small">${esc(nm(db.specialties[s.specialty]))}</td><td>${esc(t('level.' + s.level))}</td><td class="num">${fmt(S.surgeonVolume(s.id))}</td><td>${s.licence_expires_day <= 60 ? st(s.licence_expires_day <= 30 ? 'red' : 'amber', (ar() ? 'بعد ' + cnt(s.licence_expires_day, 'day') : t('in_days', { n: fmt(s.licence_expires_day) }))) : st('green', ar() ? 'ساري' : 'valid')}</td></tr>`).join('')}</table>
+      <div class="row small muted" style="margin-block-start:8px">${counts.map(([r, n]) => `<span>${esc({ anesthetist: ar() ? 'تخدير' : 'Anesthetists', bedside_assistant: ar() ? 'مساعدو الجراحة' : 'Bedside assistants', nurse: ar() ? 'تمريض' : 'Nurses', technician: ar() ? 'فنيون' : 'Technicians' }[r])}: <b class="num">${fmt(n)}</b></span>`).join(' · ')}</div></div>`;
     const fo = S.facilityOutcome(fid);
     const nat = S.nationalRate();
     const outcomes = `<div class="panel"><h2>${esc(t('outcomes'))}</h2><div class="grid g3"><div><div class="muted small">${esc(t('cases'))}</div><div class="num" style="font-size:22px;font-weight:700">${fmt(fo.n)}</div></div>
@@ -595,8 +598,8 @@
     if (!w) { col.innerHTML = `<div class="panel">${esc(t('not_found'))}</div>`; return; }
     const res = S.recommend(wlId);
     const p = db.procByCode[w.procedure];
-    const patient = `<div class="panel"><div class="row"><div><div class="muted small">${esc(t('options_for'))}</div><h2 style="margin:0">${w.id} · ${esc(pname(w.procedure))} ${p.telesurgery_eligible ? `<span class="st grey">${ar() ? 'مؤهل للجراحة عن بعد' : 'telesurgery-eligible'}</span>` : ''}</h2>
-      <div class="small muted">${ar() ? 'رمز مستعار' : 'Pseudonym'} ${w.patient} · ${w.age_band} · ${w.sex === 'F' ? (ar() ? 'أنثى' : 'female') : ar() ? 'ذكر' : 'male'} · ${esc(cname(w.home))} · ${esc(t('priority'))} ${w.priority} · ${esc(t('referred'))} <span class="num">${fmt(-w.referred_day)}</span></div></div><span class="sep"></span>${info('routing')}</div>
+    const patient = `<div class="panel"><div class="row"><div><div class="muted small">${esc(t('options_for'))}</div><h2 style="margin:0">${w.id} · ${esc(pname(w.procedure))} ${p.telesurgery_eligible ? `<span class="st grey">${ar() ? 'يمكن إجراؤها عن بُعد' : 'telesurgery-eligible'}</span>` : ''}</h2>
+      <div class="small muted">${ar() ? 'رمز المريض' : 'Pseudonym'} ${w.patient} · ${w.age_band} · ${w.sex === 'F' ? (ar() ? 'أنثى' : 'female') : ar() ? 'ذكر' : 'male'} · ${esc(cname(w.home))} · ${esc(t('priority'))} ${w.priority} · ${esc(t('referred'))} <span class="num">${fmt(-w.referred_day)}</span></div></div><span class="sep"></span>${info('routing')}</div>
       <div class="map" id="rmap" style="block-size:260px;border-radius:10px;margin-block-start:10px"></div>
       <div class="small muted" style="margin-block-start:6px">${esc(t('human_decides'))}</div></div>`;
     if (!res.options.length) { col.innerHTML = patient + `<div class="panel">${st('red', t('no_provider'))}</div>`; drawRouteMap(w, []); return; }
@@ -610,12 +613,12 @@
     const factors = Object.entries(o.factors).map(([k, f]) => `<div class="fac" title="${esc(ar() ? f.explanation_ar : f.explanation_en)}"><span>${esc(t('factor.' + k))}</span><div><div class="bar"><i style="inline-size:${(f.value * 100).toFixed(0)}%"></i></div><div class="muted" style="font-size:11px">${esc(ar() ? f.explanation_ar : f.explanation_en)}</div></div><span class="num muted">${fmt(f.contribution * 100, 1)}</span></div>`).join('');
     return `<div class="opt ${i === 0 ? 'first' : ''}">${i === 0 ? `<span class="reco">${esc(t('recommended'))}</span>` : ''}<div class="head"><span class="rank num">${fmt(i + 1)}</span><div style="flex:1;min-inline-size:0">
         <div class="row">${st(modeBand, t('mode.' + o.mode))}<b>${esc(fname(o.patient_facility))}</b>${o.flags.map((fl) => st('amber', t('flag.' + fl))).join('')}</div>
-        <div class="small muted">${o.console_facility ? `${esc(t('console_from'))} ${esc(fname(o.console_facility))} · ${o.link} · ` : ''}${s ? `${esc(t('surgeon'))}: ${esc(nm(s))} (${esc(t('level.' + s.level))}, <span class="num">${fmt(o.n)}</span> ${esc(t('cases'))})` : ''}</div></div>
+        <div class="small muted">${o.console_facility ? `${esc(t('console_from'))} ${esc(fname(o.console_facility))} · ${o.link} · ` : ''}${s ? `${esc(t('surgeon'))}: ${esc(nm(s))} (${esc(t('level.' + s.level))}, <span class="num">${esc(cnt(o.n, 'case'))}</span>)` : ''}</div></div>
         <div class="score"><div class="muted small">${esc(t('score'))}</div><div class="n num">${fmt(o.score * 100)}</div></div></div>
-      <div class="facts"><span class="fact">${esc(t('earliest'))}: <b>${esc(dateOf(o.days))}</b> (<span class="num">${fmt(o.days)}</span> ${esc(t('days'))})</span><span class="fact"><span class="num">${fmt(o.distance_km)}</span> ${ar() ? 'كم (خط مستقيم)' : 'km (straight line)'}</span>
+      <div class="facts"><span class="fact">${esc(t('earliest'))}: <b>${esc(dateOf(o.days))}</b> (<span class="num">${esc(ar() ? 'بعد ' + cnt(o.days, 'day') : cnt(o.days, 'day'))}</span>)</span><span class="fact"><span class="num">${fmt(o.distance_km)}</span> ${ar() ? 'كم (مسافة مباشرة)' : 'km (straight line)'}</span>
         ${o.savings && o.savings.km_avoided_round_trip > 0 ? `<span class="savings">↓ <span class="num">${fmt(o.savings.km_avoided_round_trip)}</span> ${esc(t('savings_km'))}${o.savings.days_saved > 0 ? ` · <span class="num">${fmt(o.savings.days_saved)}</span> ${esc(t('savings_days'))}` : ''}</span>` : ''}</div>
       <details ${i === 0 ? 'open' : ''}><summary>${esc(t('why'))}</summary>${factors}</details>
-      ${o.mode !== 'local' ? `<div class="row" style="margin-block-start:8px"><span class="sep"></span><button class="btn ${i === 0 ? 'primary' : ''}" data-accept="${o.id}" ${canAct() ? '' : 'disabled title="' + esc(ar() ? 'غير متاح لهذا الدور' : 'Not available for this role') + '"'}>${esc(t('accept'))}</button></div>` : ''}</div>`;
+      ${o.mode !== 'local' ? `<div class="row" style="margin-block-start:8px"><span class="sep"></span><button class="btn ${i === 0 ? 'primary' : ''}" data-accept="${o.id}" ${canAct() ? '' : 'disabled title="' + esc(ar() ? 'غير متاح بصلاحياتك الحالية' : 'Not available for this role') + '"'}>${esc(t('accept'))}</button></div>` : ''}</div>`;
   }
   function drawRouteMap(w, options) {
     const el = $('#rmap');
@@ -643,7 +646,7 @@
     const d = new Intl.DateTimeFormat(L_ ? 'ar-SA-u-nu-latn' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Riyadh' }).format(N.data.dayDate(o.days));
     const lines = Object.values(o.factors).map((x) => '  - ' + (L_ ? x.explanation_ar : x.explanation_en));
     return L_
-      ? [`# مسودة إحالة — ${w.id}`, '', `- المريض (رمز مستعار): ${w.patient} · الفئة العمرية ${w.age_band}`, `- الإجراء: ${p.ar} (${p.code}) · الأولوية ${w.priority}`, `- النمط: ${o.mode === 'telesurgery' ? 'جراحة روبوتية عن بعد' : 'جراحة روبوتية في الموقع'}`, `- موقع المريض: ${f(o.patient_facility)}`, o.console_facility ? `- وحدة التحكم: ${f(o.console_facility)} · الرابط ${o.link}` : null, `- الجراح: ${s.name_ar} (${N.STR.ar.level[s.level]})`, `- أقرب موعد: ${d}`, o.savings ? `- السفر المتجنب: ${Math.round(o.savings.km_avoided_round_trip)} كم ذهابًا وإيابًا · أسرع بـ ${o.savings.days_saved} يوم` : null, '- مبررات التوصية:', ...lines, '', 'القرار للطبيب المعالج. مسودة تجريبية على بيانات مصطنعة.'].filter((x) => x !== null).join('\n')
+      ? [`# مسودة إحالة — ${w.id}`, '', `- رمز المريض: ${w.patient} · الفئة العمرية ${w.age_band}`, `- الإجراء: ${p.ar} (${p.code}) · الأولوية ${w.priority}`, `- نوع الجراحة: ${o.mode === 'telesurgery' ? 'جراحة روبوتية عن بُعد' : 'جراحة روبوتية حضورية'}`, `- مستشفى المريض: ${f(o.patient_facility)}`, o.console_facility ? `- يجري الجراح العملية من: ${f(o.console_facility)} · خط الاتصال ${o.link}` : null, `- الجراح: ${s.name_ar} (${N.STR.ar.level[s.level]})`, `- أقرب موعد: ${d}`, o.savings ? `- يوفّر على المريض: ${Math.round(o.savings.km_avoided_round_trip)} كم ذهابًا وإيابًا، والعملية أبكر بـ ${o.savings.days_saved} يوم` : null, '- أسباب التوصية:', ...lines, '', 'القرار النهائي للطبيب المعالج. هذه مسودة مبنية على بيانات تجريبية.'].filter((x) => x !== null).join('\n')
       : [`# Referral draft — ${w.id}`, '', `- Patient (pseudonym): ${w.patient} · age band ${w.age_band}`, `- Procedure: ${p.en} (${p.code}) · priority ${w.priority}`, `- Mode: ${o.mode === 'telesurgery' ? 'remote robotic surgery' : 'onsite robotic surgery'}`, `- Patient site: ${f(o.patient_facility)}`, o.console_facility ? `- Console: ${f(o.console_facility)} · link ${o.link}` : null, `- Surgeon: ${s.name_en} (${N.STR.en.level[s.level]})`, `- Earliest slot: ${d}`, o.savings ? `- Travel avoided: ${Math.round(o.savings.km_avoided_round_trip)} km round trip · ${o.savings.days_saved} days sooner` : null, '- Why this option:', ...lines, '', 'The treating clinician decides. Demo draft on synthetic data.'].filter((x) => x !== null).join('\n');
   }
   function acceptOption(w, o) {
@@ -653,7 +656,7 @@
       toast(t('toast_session') + ' · ' + session.id);
     }
     const bg = modal(`<h2>${esc(t('referral'))}</h2><div class="row"><button class="btn on" data-lang="ar">العربية</button><button class="btn" data-lang="en">English</button></div><div class="md" id="refText" style="margin-block-start:8px"></div>
-      ${session ? `<div class="row" style="margin-block-start:12px">${st('green', ar() ? 'تمت جدولة جلسة ' + session.id : 'Session ' + session.id + ' scheduled')}<span class="sep"></span><a class="btn primary" href="#/telesurgery/${session.id}" data-close>${esc(t('open_session'))}</a></div>` : ''}`);
+      ${session ? `<div class="row" style="margin-block-start:12px">${st('green', ar() ? 'تمت جدولة العملية ' + session.id : 'Session ' + session.id + ' scheduled')}<span class="sep"></span><a class="btn primary" href="#/telesurgery/${session.id}" data-close>${esc(t('open_session'))}</a></div>` : ''}`);
     const show = (lang) => { $('#refText', bg).textContent = referralText(w, o, lang); $$('[data-lang]', bg).forEach((b) => b.classList.toggle('on', b.dataset.lang === lang)); $('#refText', bg).dir = lang === 'ar' ? 'rtl' : 'ltr'; };
     $$('[data-lang]', bg).forEach((b) => (b.onclick = () => show(b.dataset.lang)));
     show(state.lang);
@@ -712,8 +715,8 @@
     const body = $('#tsBody');
     const pf = S.preflight(s.option, { consent: s.consent, procedure: s.procedure });
     const vb = { GO: 'green', CONDITIONAL: 'amber', NO_GO: 'red' }[pf.verdict];
-    body.innerHTML = `<div class="grid g2" style="align-items:start"><div class="panel"><h2>${esc(t('preflight'))}</h2><table><tr><th></th><th>${ar() ? 'القيمة' : 'Value'}</th><th>${ar() ? 'الحد' : 'Threshold'}</th><th></th></tr>
-      ${pf.checks.map((c) => `<tr><td>${esc(t('check.' + c.name))}</td><td class="num ltr">${esc(c.value)}</td><td class="num ltr muted small">${esc(c.threshold)}</td><td>${st(c.status, t('band.' + c.status))}</td></tr>`).join('')}</table>
+    body.innerHTML = `<div class="grid g2" style="align-items:start"><div class="panel"><h2>${esc(t('preflight'))}</h2><table><tr><th></th><th>${ar() ? 'القيمة' : 'Value'}</th><th>${ar() ? 'المطلوب' : 'Threshold'}</th><th></th></tr>
+      ${pf.checks.map((c) => `<tr><td>${esc(t('check.' + c.name))}</td><td class="num">${esc(pfText(c, 'value'))}</td><td class="num muted small">${esc(pfText(c, 'threshold'))}</td><td>${st(c.status, t('band.' + c.status))}</td></tr>`).join('')}</table>
       <label class="row small" style="margin-block-start:10px"><input type="checkbox" id="consent" ${s.consent ? 'checked' : ''}> ${esc(t('consent_recorded'))}</label></div>
       <div class="panel"><div class="banner ${vb}"><span class="verdict">${ICON[vb]} ${esc(t('verdict.' + pf.verdict))}</span></div>
         ${pf.verdict === 'CONDITIONAL' ? `<div style="margin-block-start:10px"><label class="small">${esc(t('approver'))}</label><input id="approver" class="btn" style="inline-size:100%;cursor:text" value="${esc(s.approver)}"></div>` : ''}
@@ -736,11 +739,11 @@
         <div class="grid">
           <div class="panel"><div class="pathind" id="pathInd"></div></div>
           <div class="panel"><h2>RTT (ms)</h2><div class="chart" id="cRtt"></div></div>
-          <div class="grid g2"><div class="panel"><h2>${ar() ? 'التذبذب' : 'Jitter'} (ms)</h2><div class="chart" id="cJit"></div></div><div class="panel"><h2>${ar() ? 'فقد الحزم' : 'Packet loss'} (%)</h2><div class="chart" id="cLoss"></div></div></div>
+          <div class="grid g2"><div class="panel"><h2>${ar() ? 'ثبات الاتصال' : 'Jitter'} (ms)</h2><div class="chart" id="cJit"></div></div><div class="panel"><h2>${ar() ? 'فقدان البيانات' : 'Packet loss'} (%)</h2><div class="chart" id="cLoss"></div></div></div>
         </div>
         <div class="grid">
           <div class="panel" id="localBox" style="display:none"><h2>${esc(t('local_checklist'))}</h2><ol class="small">${t('local_steps').map((x) => `<li><label><input type="checkbox"> ${esc(x)}</label></li>`).join('')}</ol>
-            <button class="cite" data-doc="SOP" data-idx="2">${esc(ar() ? 'إجراء التشغيل › انقطاع الخط الأساسي' : 'SOP › Link loss')}</button></div>
+            <button class="cite" data-doc="SOP" data-idx="2">${esc(ar() ? 'دليل الإجراءات › انقطاع الخط الرئيسي' : 'SOP › Link loss')}</button></div>
           ${admin ? `<div class="panel"><h2>${esc(t('scenarios'))}</h2><div class="row">${['link_degradation', 'link_loss', 'gap', 'recover'].map((k) => `<button class="btn small" data-sc="${k}">${esc(t('sc.' + k))}</button>`).join('')}</div><div class="small muted" style="margin-block-start:6px">Ctrl+Shift+D / L / G / R</div></div>` : ''}
           <div class="panel"><h2>${esc(t('timeline'))}</h2><ul class="timeline" id="tl"></ul></div>
           <div class="panel"><button class="btn" id="doneBtn" style="inline-size:100%">■ ${esc(t('complete'))}</button></div>
@@ -804,7 +807,7 @@
       toast(t('toast_done'));
       state.extraKpi = { teleDone: state.extraKpi.teleDone + 1, kmDone: state.extraKpi.kmDone + Math.round(s.option.savings?.km_avoided_round_trip || 0) };
       render();
-      $('#tsBody').insertAdjacentHTML('afterbegin', `<div class="panel" style="margin-block-end:12px">${st('green', ar() ? 'اكتملت الجلسة وأضيفت إلى المؤشرات الوطنية' : 'Session complete and added to the national KPIs')} <a class="btn primary" href="#/executive" style="margin-inline-start:10px">${esc(t('nav.executive'))} →</a></div>`);
+      $('#tsBody').insertAdjacentHTML('afterbegin', `<div class="panel" style="margin-block-end:12px">${st('green', ar() ? 'اكتملت العملية وأُضيفت إلى المؤشرات الوطنية' : 'Session complete and added to the national KPIs')} <a class="btn primary" href="#/executive" style="margin-inline-start:10px">${esc(t('nav.executive'))} →</a></div>`);
     };
   }
 
@@ -827,7 +830,7 @@
     const progRobots = db.robots.filter((r) => db.facById[r.facility].telesurgery_role !== 'remote_site' && inScope(r.facility));
     $('#side').innerHTML = `<div class="panel"><h2>${esc(t('equity'))}</h2><table><tr><th>${esc(t('region'))}</th><th>${esc(t('metric.coverage_200km'))} ${info('coverage_200km')}</th><th>${esc(t('metric.robotic_rate'))}</th><th>${esc(t('metric.median_travel_km'))}</th></tr>
       ${eq.sort((a, b) => a.value - b.value).map((x) => `<tr><td>${esc(rname(x.region))}</td><td>${st(bandOf(x.value, 0.8, 0.4), fmtPct(x.value))}</td><td class="num">${fmt(rr[x.region], 1)}</td><td class="num">${fmt(mt[x.region])}</td></tr>`).join('')}</table></div>
-      <div class="panel" style="margin-block-start:12px"><h2>${esc(t('next_robot'))} ${info('placement')}</h2><div class="row small"><label>${ar() ? 'النطاق (كم)' : 'Radius (km)'} <input id="rad" type="number" value="200" style="inline-size:70px" class="btn"></label><label>${ar() ? 'عدد المواقع' : 'Top N'} <input id="topn" type="number" value="3" style="inline-size:56px" class="btn"></label><button class="btn primary" id="runNR">${esc(t('run'))}</button></div><div id="nrOut" style="margin-block-start:8px"></div></div>
+      <div class="panel" style="margin-block-start:12px"><h2>${esc(t('next_robot'))} ${info('placement')}</h2><div class="row small"><label>${ar() ? 'النطاق (كم)' : 'Radius (km)'} <input id="rad" type="number" value="200" style="inline-size:70px" class="btn"></label><label>${ar() ? 'عدد المقترحات' : 'Top N'} <input id="topn" type="number" value="3" style="inline-size:56px" class="btn"></label><button class="btn primary" id="runNR">${esc(t('run'))}</button></div><div id="nrOut" style="margin-block-start:8px"></div></div>
       <div class="panel" style="margin-block-start:12px"><h2>${esc(t('robot_down'))}</h2><div class="row small"><select id="rdR">${progRobots.map((r) => `<option value="${r.id}">${r.id} · ${esc(fname(r.facility))}</option>`).join('')}</select><label>${esc(t('for_days'))} <input id="rdD" type="number" value="7" style="inline-size:56px" class="btn"></label><button class="btn primary" id="runRD">${esc(t('run'))}</button></div><div id="rdOut" style="margin-block-start:8px"></div></div>`;
     function runNR() {
       const res = S.nextRobot(+$('#rad').value || 200, +$('#topn').value || 3);
@@ -839,13 +842,13 @@
         L.marker([f.lat, f.lon], { icon: L.divIcon({ className: '', iconSize: [30, 30], iconAnchor: [15, 15], html: `<div class="fac-dot hl" style="width:30px;height:30px;background:var(--brand);border-color:#fff;color:#fff;font-size:13px">${i + 1}</div>` }) }).bindTooltip(esc(fname(f.id))).addTo(pickLayer);
       });
       if (res[0]) { const f = db.facById[res[0].facility]; map.flyTo([f.lat, f.lon], 6, { duration: 1 }); }
-      $('#nrOut').innerHTML = res.length ? `<table><tr><th>#</th><th>${ar() ? 'المنشأة' : 'Facility'}</th><th>${esc(t('pop_covered'))}</th><th>${esc(t('wl_covered'))}</th><th>${esc(t('demand'))}</th><th>${esc(t('km_saved'))}</th></tr>${res.map((p, i) => `<tr data-region="${p.region}"><td class="num">${fmt(i + 1)}</td><td>${esc(fname(p.facility))}<div class="small muted">${esc(rname(p.region))} · ${esc(t('gain'))} <span class="num">${fmt(p.gain)}</span></div></td><td class="num">${fmt(p.population_covered)}</td><td class="num">${fmt(p.waitlist_covered)}</td><td class="num">${fmt(p.yearly_demand_est)}</td><td class="num">${fmt(p.km_avoided)}</td></tr>`).join('')}</table>` : `<p class="muted">—</p>`;
+      $('#nrOut').innerHTML = res.length ? `<table><tr><th>#</th><th>${ar() ? 'المستشفى' : 'Facility'}</th><th>${esc(t('pop_covered'))}</th><th>${esc(t('wl_covered'))}</th><th>${esc(t('demand'))}</th><th>${esc(t('km_saved'))}</th></tr>${res.map((p, i) => `<tr data-region="${p.region}"><td class="num">${fmt(i + 1)}</td><td>${esc(fname(p.facility))}<div class="small muted">${esc(rname(p.region))} · ${esc(t('gain'))} <span class="num">${fmt(p.gain)}</span></div></td><td class="num">${fmt(p.population_covered)}</td><td class="num">${fmt(p.waitlist_covered)}</td><td class="num">${fmt(p.yearly_demand_est)}</td><td class="num">${fmt(p.km_avoided)}</td></tr>`).join('')}</table>` : `<p class="muted">—</p>`;
     }
     function runRD() {
       const r = S.robotDown($('#rdR').value, +$('#rdD').value || 7);
       $('#rdOut').innerHTML = `<div class="grid g3 small"><div>${esc(t('affected'))}<div class="num" style="font-size:20px;font-weight:700">${fmt(r.affected)}</div></div><div>${esc(t('added_km'))}<div class="num" style="font-size:20px;font-weight:700">${fmt(r.added_km)}</div></div><div>${esc(t('added_delay'))}<div class="num" style="font-size:20px;font-weight:700">${fmt(r.added_delay_days)}</div></div></div>
         <div class="row small" style="margin-block:6px">${st('green', t('reassigned') + ': ' + fmt(r.reassignments.length))}${st(r.unplaceable.length ? 'red' : 'grey', t('unplaceable') + ': ' + fmt(r.unplaceable.length))}</div>
-        <table class="small">${r.reassignments.slice(0, 8).map((x) => `<tr><td class="num">${x.surgery}</td><td>${esc(pname(x.procedure))}</td><td>→ ${esc(fname(x.to_facility))}</td><td class="num">+${fmt(x.added_km)} km</td><td class="num">+${fmt(x.delay_days)} ${esc(t('days'))}</td></tr>`).join('')}${r.unplaceable.slice(0, 5).map((x) => `<tr><td class="num">${x.surgery}</td><td>${esc(pname(x.procedure))}</td><td colspan="3">${st('red', t('unplaceable'))}</td></tr>`).join('')}</table>`;
+        <table class="small">${r.reassignments.slice(0, 8).map((x) => `<tr><td class="num">${x.surgery}</td><td>${esc(pname(x.procedure))}</td><td>→ ${esc(fname(x.to_facility))}</td><td class="num">+${fmt(x.added_km)} km</td><td class="num">+${esc(cnt(x.delay_days, 'day'))}</td></tr>`).join('')}${r.unplaceable.slice(0, 5).map((x) => `<tr><td class="num">${x.surgery}</td><td>${esc(pname(x.procedure))}</td><td colspan="3">${st('red', t('unplaceable'))}</td></tr>`).join('')}</table>`;
     }
     $('#runNR').onclick = runNR;
     $('#runRD').onclick = runRD;
@@ -855,70 +858,167 @@
   /* ---------------- Quality & workforce ---------------- */
   function renderQuality(main, r) {
     const proc = r.params.get('procedure') || 'GEN-SLV';
-    const idleOnly = r.params.get('idle') === '1';
-    main.innerHTML = viewHead('quality') + `<div class="scroll"><div class="grid g2">
-      <div class="panel"><div class="row"><h2 style="margin:0">${esc(t('funnel'))}</h2>${info('funnel')}<span class="sep"></span><select id="procSel">${db.procedures.map((p) => `<option value="${p.code}" ${p.code === proc ? 'selected' : ''}>${esc(nm(p))}</option>`).join('')}</select></div><div class="chart tall" id="funnel"></div><div id="outl" class="small"></div></div>
-      <div class="panel"><div class="row"><h2 style="margin:0">${esc(t('idle_robots'))}</h2>${info('robot_utilization')}<span class="sep"></span><label class="small"><input type="checkbox" id="idleOnly" ${idleOnly ? 'checked' : ''}> ${esc(t('only_idle'))}</label></div><div style="max-block-size:360px;overflow:auto"><table id="utilT"></table></div></div>
-      <div class="panel"><div class="row"><h2 style="margin:0">${esc(t('learning'))}</h2><span class="sep"></span><select id="lcSel"></select></div><div class="chart tall" id="lc"></div><div id="lcNote" class="small muted"></div></div>
-      <div class="panel"><h2>${esc(t('expiry'))}</h2><table id="expT"></table></div></div></div>`;
+    const uf = r.params.get('uf') || (r.params.get('idle') === '1' ? 'idle' : 'all');
+    const Q = (k) => t('ql.' + k);
+    const IC = {
+      outcome: '<path d="M4 19h16M7 16V9M12 16V5M17 16v-4"/>',
+      robot: '<rect x="5" y="8" width="14" height="10" rx="2"/><path d="M12 4v4M9 13h.01M15 13h.01"/>',
+      load: '<path d="M4 18a8 8 0 1116 0"/><path d="M12 18l5-6"/>',
+      badge: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 10h8M8 14h5"/>',
+    };
+    const svg = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+
+    // Data for the summary strip
+    const outAll = [];
+    for (const p of db.procedures) for (const pt of S.funnel(p.code).points) if (pt.outlier && inScope(pt.facility)) outAll.push({ ...pt, procedure: p.code });
+    const robotsAll = db.robots.filter((x) => db.facById[x.facility].telesurgery_role !== 'remote_site' && inScope(x.facility)).map((x) => ({ r: x, u: S.robotUtilization(x.id, -90, -1) }));
+    const idleN = robotsAll.filter((x) => x.u < CFG.assets.idle_max).length;
+    const overN = robotsAll.filter((x) => x.u > CFG.assets.overloaded_min).length;
+    const exp = S.alerts().filter((a) => (a.kind === 'licence' || a.kind === 'privilege') && inScope(a.facility)).sort((a, b) => a.data.days - b.data.days);
+    const tile = (target, cls, icon, val, label) => `<button class="qtile ${cls}" data-jump="${target}"><span class="ic">${svg(icon)}</span><span><span class="v num">${fmt(val)}</span><span class="l">${esc(label)}</span></span></button>`;
+
+    main.innerHTML = viewHead('quality') + `<div class="scroll">
+      <div class="qtiles">
+        ${tile('qOutcome', outAll.length ? 'red' : 'ok', IC.outcome, outAll.length, Q('t_outliers'))}
+        ${tile('qRobots', idleN ? 'amber' : 'ok', IC.robot, idleN, Q('t_idle'))}
+        ${tile('qRobots', overN ? 'red' : 'ok', IC.load, overN, Q('t_over'))}
+        ${tile('qExpiry', exp.length ? 'amber' : 'ok', IC.badge, exp.length, Q('t_expiry'))}
+      </div>
+      <div class="qgrid">
+        <section class="panel qpanel" id="qOutcome">
+          <div class="qhead"><h2>${esc(Q('outcome_title'))}</h2>${info('funnel')}</div>
+          <p class="qsub">${esc(Q('outcome_sub'))}</p>
+          <div class="qbar"><label>${esc(Q('procedure'))}</label><select id="procSel">${db.procedures.map((p) => `<option value="${p.code}" ${p.code === proc ? 'selected' : ''}>${esc(nm(p))}</option>`).join('')}</select></div>
+          <div class="chart" id="funnel" style="block-size:300px"></div>
+          <div class="qlegend">
+            <span><i class="dot" style="background:var(--gold-strong)"></i>${esc(Q('lg_hosp'))}</span>
+            <span><i class="ln" style="border-color:var(--muted);border-style:solid"></i>${esc(t('national_rate'))}</span>
+            <span><i class="ln" style="border-color:var(--amber)"></i>${esc(Q('lg_95'))}</span>
+            <span><i class="ln" style="border-color:var(--red)"></i>${esc(Q('lg_998'))}</span>
+            <span><i class="dot" style="background:var(--red)"></i>${esc(Q('lg_out'))}</span>
+          </div>
+          <div id="outl"></div>
+        </section>
+
+        <section class="panel qpanel" id="qRobots">
+          <div class="qhead"><h2>${esc(t('idle_robots'))}</h2>${info('robot_utilization')}</div>
+          <p class="qsub">${esc(Q('util_sub'))}</p>
+          <div class="qbar"><div class="seg" id="ufSeg">${[['all', Q('f_all'), robotsAll.length], ['idle', Q('f_idle'), idleN], ['over', Q('f_over'), overN]].map(([k, l, n]) => `<button data-uf="${k}" class="${uf === k ? 'on' : ''}">${esc(l)} <span class="num">(${fmt(n)})</span></button>`).join('')}</div></div>
+          <div class="qlist" id="utilT"></div>
+          <div class="qlegend"><span><i class="sq" style="background:var(--amber)"></i>${esc(t('idle'))}</span><span><i class="sq" style="background:var(--green)"></i>${esc(Q('normal'))}</span><span><i class="sq" style="background:var(--red)"></i>${esc(t('overloaded'))}</span></div>
+        </section>
+
+        <section class="panel qpanel" id="qLearning">
+          <div class="qhead"><h2>${esc(t('learning'))}</h2>${info('learning')}</div>
+          <p class="qsub">${esc(Q('lc_sub'))}</p>
+          <div class="qbar"><label>${esc(Q('surgeon_proc'))}</label><select id="lcSel"></select></div>
+          <div class="chart" id="lc" style="block-size:260px"></div>
+          <div class="qfacts" id="lcNote"></div>
+        </section>
+
+        <section class="panel qpanel" id="qExpiry">
+          <div class="qhead"><h2>${esc(t('expiry'))}</h2></div>
+          <p class="qsub">${esc(Q('exp_sub'))}</p>
+          <div class="qlist" id="expT"></div>
+        </section>
+      </div></div>`;
+
+    $$('.qtile', main).forEach((b) => (b.onclick = () => $('#' + b.dataset.jump).scrollIntoView({ behavior: 'smooth', block: 'start' })));
     $('#procSel').onchange = (e) => { setParams({ procedure: e.target.value }); render(); };
-    $('#idleOnly').onchange = (e) => { setParams({ idle: e.target.checked ? '1' : '' }); render(); };
-    // Funnel
+    $$('#ufSeg [data-uf]').forEach((b) => (b.onclick = () => { setParams({ uf: b.dataset.uf === 'all' ? '' : b.dataset.uf, idle: '' }); render(); }));
+
+    // 1) Outcomes funnel
     const F = S.funnel(proc);
     const pts = F.points.filter((p) => inScope(p.facility));
     chart($('#funnel'), {
-      animation: false, grid: { left: 50, right: 20, top: 30, bottom: 40 },
-      legend: { top: 0, textStyle: { color: css('--muted') } },
-      tooltip: { trigger: 'item', formatter: (p) => (p.data && p.data.fid ? `${esc(fname(p.data.fid))}<br>n = ${p.data.value[0]} · ${p.data.value[1].toFixed(1)}%` : '') },
-      xAxis: { type: 'value', name: ar() ? 'عدد الحالات' : 'Cases (n)', nameLocation: 'middle', nameGap: 26, ...axisStyle() },
-      yAxis: { type: 'value', name: '%', ...axisStyle(), min: 0 },
+      animation: false, grid: { left: 44, right: 18, top: 34, bottom: 44 },
+      tooltip: { trigger: 'item', formatter: (p) => (p.data && p.data.fid ? `<b>${esc(fname(p.data.fid))}</b><br>${esc(cnt(p.data.value[0], 'case'))} · ${esc(Q('compl'))} ${fmt(p.data.value[1], 1)}%` : '') },
+      xAxis: { type: 'value', name: Q('x_cases'), nameLocation: 'middle', nameGap: 28, ...axisStyle() },
+      yAxis: { type: 'value', name: Q('y_rate'), nameLocation: 'end', nameGap: 12, ...axisStyle(), nameTextStyle: { color: css('--muted'), align: 'left', fontFamily: 'Plex Arabic', fontSize: 12 }, min: 0 },
       series: [
-        { name: t('limit998'), type: 'line', showSymbol: false, data: F.curve.map((c) => [c.n, c.u998 * 100]), lineStyle: { color: css('--red'), type: 'dashed' }, itemStyle: { color: css('--red') } },
-        { name: t('limit95'), type: 'line', showSymbol: false, data: F.curve.map((c) => [c.n, c.u95 * 100]), lineStyle: { color: css('--amber'), type: 'dashed' }, itemStyle: { color: css('--amber') } },
-        { name: t('national_rate'), type: 'line', showSymbol: false, data: F.curve.map((c) => [c.n, F.p0 * 100]), lineStyle: { color: css('--muted') }, itemStyle: { color: css('--muted') } },
-        { type: 'line', showSymbol: false, data: F.curve.map((c) => [c.n, c.l95 * 100]), lineStyle: { color: css('--amber'), type: 'dashed', opacity: 0.5 }, tooltip: { show: false } },
-        { type: 'line', showSymbol: false, data: F.curve.map((c) => [c.n, c.l998 * 100]), lineStyle: { color: css('--red'), type: 'dashed', opacity: 0.5 }, tooltip: { show: false } },
-        { name: ar() ? 'المنشآت' : 'Facilities', type: 'scatter', data: pts.map((p) => ({ fid: p.facility, value: [p.n, p.rate * 100], symbolSize: p.outlier ? 16 : 10,
-          itemStyle: p.hollow ? { color: 'transparent', borderColor: css('--accent2'), borderWidth: 2 } : { color: p.outlier ? css('--red') : css('--accent2') } })), itemStyle: { color: css('--accent2') } },
+        { type: 'line', showSymbol: false, data: F.curve.map((c) => [c.n, c.u998 * 100]), lineStyle: { color: css('--red'), type: 'dashed', width: 1.5 }, tooltip: { show: false } },
+        { type: 'line', showSymbol: false, data: F.curve.map((c) => [c.n, c.u95 * 100]), lineStyle: { color: css('--amber'), type: 'dashed', width: 1.5 }, tooltip: { show: false } },
+        { type: 'line', showSymbol: false, data: F.curve.map((c) => [c.n, F.p0 * 100]), lineStyle: { color: css('--muted'), width: 1.5 }, tooltip: { show: false } },
+        { type: 'line', showSymbol: false, data: F.curve.map((c) => [c.n, c.l95 * 100]), lineStyle: { color: css('--amber'), type: 'dashed', opacity: 0.4 }, tooltip: { show: false } },
+        { type: 'scatter', data: pts.map((p) => ({ fid: p.facility, value: [p.n, p.rate * 100], symbolSize: p.outlier ? 16 : 10,
+          itemStyle: p.hollow ? { color: 'transparent', borderColor: css('--gold-strong'), borderWidth: 2 } : { color: p.outlier ? css('--red') : css('--gold-strong'), borderColor: '#fff', borderWidth: 1 } })) },
       ],
     });
     const outl = pts.filter((p) => p.outlier);
-    $('#outl').innerHTML = (outl.length ? outl.map((p) => `<div class="row" data-outlier="true" data-fac="${p.facility}" style="cursor:pointer">${st('red', t('outlier'))}<b>${esc(fname(p.facility))}</b><span class="num">n = ${fmt(p.n)} · ${fmtPct(p.rate, 1)} (${esc(t('national'))} ${fmtPct(F.p0, 1)})</span></div>`).join('') : `<span class="muted">${ar() ? 'لا توجد منشآت خارج الحد' : 'No outliers'}</span>`) + (F.p0 === 0 ? st('amber', t('flag.insufficient_data')) : '');
+    $('#outl').innerHTML = F.p0 === 0 ? `<div class="qempty">${esc(t('flag.insufficient_data'))}</div>`
+      : outl.length ? outl.map((p) => `<button class="qrow warn" data-fac="${p.facility}"><span class="st red">✖ ${esc(t('outlier'))}</span><b>${esc(fname(p.facility))}</b><span class="sep"></span><span class="muted small num">${esc(cnt(p.n, 'case'))} · ${esc(Q('compl'))} ${fmtPct(p.rate, 1)} · ${esc(t('national_rate'))} ${fmtPct(F.p0, 1)}</span></button>`).join('')
+      : `<div class="qempty ok">✔ ${esc(Q('no_outliers'))}</div>`;
     $$('#outl [data-fac]').forEach((el) => (el.onclick = () => openFacility(el.dataset.fac)));
-    // Utilization
-    const rows = db.robots.filter((x) => db.facById[x.facility].telesurgery_role !== 'remote_site' && inScope(x.facility)).map((x) => ({ r: x, u: S.robotUtilization(x.id, -90, -1) })).filter((x) => !idleOnly || x.u < CFG.assets.idle_max).sort((a, b) => a.u - b.u);
-    $('#utilT').innerHTML = `<tr><th>${esc(t('robot'))}</th><th>${ar() ? 'المنشأة' : 'Facility'}</th><th>${esc(t('util90'))}</th><th></th></tr>` + rows.map(({ r: x, u }) => `<tr class="click" data-fac="${x.facility}" data-robot="${x.id}"><td class="num">${x.id}</td><td class="small">${esc(fname(x.facility))}</td><td style="min-inline-size:120px"><div class="row"><div class="bar" style="flex:1"><i style="inline-size:${Math.min(100, u * 100).toFixed(0)}%;background:${u < 0.4 ? 'var(--amber)' : u > 0.85 ? 'var(--red)' : 'var(--green)'}"></i></div><span class="num small">${fmtPct(u)}</span></div></td><td>${u < CFG.assets.idle_max ? st('amber', t('idle')) : u > CFG.assets.overloaded_min ? st('red', t('overloaded')) : ''}</td></tr>`).join('');
+
+    // 2) Robot utilization
+    const rows = robotsAll.filter((x) => (uf === 'idle' ? x.u < CFG.assets.idle_max : uf === 'over' ? x.u > CFG.assets.overloaded_min : true)).sort((a, b) => a.u - b.u);
+    $('#utilT').innerHTML = rows.length ? rows.map(({ r: x, u }) => {
+      const band = u < CFG.assets.idle_max ? 'amber' : u > CFG.assets.overloaded_min ? 'red' : 'green';
+      return `<button class="qrow util" data-fac="${x.facility}"><span class="rid num">${x.id}</span><span class="fn">${esc(fname(x.facility))}</span><span class="bar"><i style="inline-size:${Math.min(100, u * 100).toFixed(0)}%;background:var(--${band})"></i></span><b class="num pct ${band}">${fmtPct(u)}</b></button>`;
+    }).join('') : `<div class="qempty ok">✔ ${esc(Q('none_here'))}</div>`;
     $$('#utilT [data-fac]').forEach((el) => (el.onclick = () => openFacility(el.dataset.fac)));
-    // Learning curve
+
+    // 3) Learning curve
     const pairs = [];
     for (const sx of db.staff.filter((x) => x.role === 'surgeon' && inScope(x.facility))) {
       for (const p of db.procedures.filter((p) => p.specialty === sx.specialty)) { const n = S.surgeonCases(sx.id, p.code).length; if (n >= 15) pairs.push({ s: sx.id, p: p.code, n }); }
     }
     pairs.sort((a, b) => (a.s === 'S-0001' && a.p === 'THX-LOB' ? -1 : b.s === 'S-0001' && b.p === 'THX-LOB' ? 1 : b.n - a.n));
     const sel = r.params.get('lc') || (pairs[0] ? pairs[0].s + '|' + pairs[0].p : '');
-    $('#lcSel').innerHTML = pairs.slice(0, 60).map((x) => `<option value="${x.s}|${x.p}" ${x.s + '|' + x.p === sel ? 'selected' : ''}>${esc(sname(x.s))} · ${esc(pname(x.p))} (${x.n})</option>`).join('');
+    $('#lcSel').innerHTML = pairs.slice(0, 60).map((x) => `<option value="${x.s}|${x.p}" ${x.s + '|' + x.p === sel ? 'selected' : ''}>${esc(sname(x.s))} — ${esc(pname(x.p))} (${esc(cnt(x.n, 'case'))})</option>`).join('');
     $('#lcSel').onchange = (e) => { setParams({ lc: e.target.value }); render(); };
     if (sel) {
       const [sid, pc] = sel.split('|');
       const lc = S.learningCurve(sid, pc);
       const maxN = Math.max(...lc.points.map((p) => p[0]));
       chart($('#lc'), {
-        animation: false, grid: { left: 50, right: 20, top: 20, bottom: 40 }, tooltip: { trigger: 'axis' },
-        xAxis: { type: 'value', name: ar() ? 'رقم الحالة' : 'Case number', nameLocation: 'middle', nameGap: 26, ...axisStyle() },
-        yAxis: { type: 'value', name: ar() ? 'دقائق' : 'min', ...axisStyle(), scale: true },
+        animation: false, grid: { left: 44, right: 18, top: 34, bottom: 44 },
+        tooltip: { trigger: 'item', formatter: (p) => `${esc(Q('case_no'))} ${p.value[0]} · ${fmt(p.value[1])} ${esc(Q('minutes'))}` },
+        xAxis: { type: 'value', name: Q('case_no'), nameLocation: 'middle', nameGap: 28, ...axisStyle(), max: maxN },
+        yAxis: { type: 'value', name: Q('op_time'), nameLocation: 'end', nameGap: 12, ...axisStyle(), nameTextStyle: { color: css('--muted'), align: 'left', fontFamily: 'Plex Arabic', fontSize: 12 }, scale: true },
         series: [
-          { type: 'scatter', data: lc.points, symbolSize: 5, itemStyle: { color: css('--accent2'), opacity: 0.6 } },
-          lc.fit ? { type: 'line', showSymbol: false, data: Array.from({ length: maxN }, (_, i) => [i + 1, +lc.fit.predict(i + 1).toFixed(1)]), lineStyle: { color: css('--accent'), width: 3 },
-            markLine: lc.fit.plateau ? { symbol: 'none', data: [{ xAxis: lc.fit.plateau }], lineStyle: { color: css('--amber'), type: 'dashed' }, label: { formatter: t('plateau') + ' ' + lc.fit.plateau, color: css('--amber') } } : undefined } : { type: 'line', data: [] },
+          { type: 'scatter', data: lc.points, symbolSize: 6, itemStyle: { color: css('--gold-strong'), opacity: 0.55 } },
+          lc.fit ? { type: 'line', showSymbol: false, data: Array.from({ length: maxN }, (_, i) => [i + 1, +lc.fit.predict(i + 1).toFixed(1)]), lineStyle: { color: css('--brand'), width: 3 }, tooltip: { show: false },
+            markLine: lc.fit.plateau ? { symbol: 'none', silent: true, data: [{ xAxis: lc.fit.plateau }], lineStyle: { color: css('--amber'), type: 'dashed', width: 2 }, label: { show: false } } : undefined } : { type: 'line', data: [] },
         ],
       });
-      $('#lcNote').textContent = lc.fit ? `${t('plateau')} ${lc.fit.plateau} · a=${lc.fit.a.toFixed(0)} b=${lc.fit.b.toFixed(0)} c=${lc.fit.c.toFixed(1)}` : (ar() ? 'أقل من 15 حالة: النقاط فقط' : 'Fewer than 15 cases: raw points only');
+      const fact = (label, val, cls = '') => `<div class="qfact ${cls}"><span class="l">${esc(label)}</span><b class="num">${esc(val)}</b></div>`;
+      $('#lcNote').innerHTML = lc.fit
+        ? fact(Q('f_cases'), cnt(lc.points.length, 'case')) + fact(Q('f_first'), `${fmt(lc.fit.predict(1))} ${Q('minutes')}`) + fact(Q('f_now'), `${fmt(lc.fit.predict(maxN))} ${Q('minutes')}`, 'good') + (lc.fit.plateau ? fact(Q('f_plateau'), `${Q('case_no')} ${fmt(lc.fit.plateau)}`, 'warn') : '')
+        : `<div class="qempty">${esc(ar() ? 'أقل من 15 حالة: لا تكفي لرسم المنحنى' : 'Fewer than 15 cases: raw points only')}</div>`;
     }
-    // Expiry
-    const al = S.alerts().filter((a) => (a.kind === 'licence' || a.kind === 'privilege') && inScope(a.facility));
-    $('#expT').innerHTML = `<tr><th>${ar() ? 'الاسم' : 'Name'}</th><th>${ar() ? 'النوع' : 'Type'}</th><th>${esc(t('expires_in'))}</th><th>${esc(t('planned_after'))}</th></tr>` +
-      al.map((a) => `<tr class="click" data-fac="${a.facility}" ${a.kind === 'licence' ? `data-staff="${a.staff}"` : ''}><td>${esc(sname(a.staff))}<div class="small muted">${esc(fname(a.facility))}</div></td><td>${esc(t('alert_kind.' + a.kind))}${a.kind === 'privilege' ? '<div class="small muted">' + esc(pname(a.data.procedure)) + '</div>' : ''}</td><td>${st(a.data.days <= 30 ? 'red' : 'amber', fmt(a.data.days) + ' ' + t('days'))}</td><td class="num">${a.kind === 'licence' ? fmt(a.data.planned_after) : '—'}</td></tr>`).join('');
+
+    // 4) Licence and privilege expiry
+    $('#expT').innerHTML = exp.length ? exp.map((a) => `<button class="qrow exp" data-fac="${a.facility}">
+        <span class="who"><b>${esc(sname(a.staff))}</b><span class="muted small">${esc(fname(a.facility))}</span></span>
+        <span class="what"><span class="st ${a.kind === 'licence' ? 'brand' : 'gold'}">${esc(t('alert_kind.' + a.kind))}</span>${a.kind === 'privilege' ? `<span class="muted small">${esc(pname(a.data.procedure))}</span>` : ''}</span>
+        <span class="when">${st(a.data.days <= 30 ? 'red' : 'amber', (ar() ? 'بعد ' : 'in ') + cnt(a.data.days, 'day'))}${a.kind === 'licence' && a.data.planned_after ? `<span class="small muted">${esc(Q('booked_after'))}: <b class="num">${esc(cnt(a.data.planned_after, 'case'))}</b></span>` : ''}</span>
+      </button>`).join('') : `<div class="qempty ok">✔ ${esc(Q('no_expiry'))}</div>`;
     $$('#expT [data-fac]').forEach((el) => (el.onclick = () => openFacility(el.dataset.fac)));
+  }
+
+  /* Preflight values in plain words (the service returns compact technical strings). */
+  function pfText(c, which) {
+    const v = String(c[which]);
+    if (c.name === 'console' && which === 'value' && db.facById[v]) return fname(v);
+    if (!ar()) return v;
+    const n = parseFloat(v.replace(/[^0-9.]/g, ''));
+    switch (c.name) {
+      case 'rtt': case 'jitter': return which === 'value' ? `${fmt(n)} ملّي ثانية` : `${fmt(n)} ملّي ثانية كحد أقصى`;
+      case 'loss': return which === 'value' ? `${v.replace('%', '٪')}` : `${v.replace('≤ ', '').replace('%', '٪')} كحد أقصى`;
+      case 'backup': return which === 'value' ? v : `مزوّد مختلف عن ${v.replace('≠ ', '')}`;
+      case 'robot': return which === 'value' ? v.replace(/ · (\w+)$/, (_, st) => ' · ' + (t('status.' + st) || st)) : 'متاح';
+      case 'console': return 'متصل';
+      case 'team': { const [a, b] = v.split('/'); return which === 'value' ? `${a} من ${b}` : `مكتمل (${a} من ${b})`; }
+      case 'privilege': {
+        if (which === 'threshold') return `ساري لأكثر من ${cnt(n, 'day')}`;
+        const m = v.match(/^(\w+) · (-?\d+)d$/);
+        return m ? `${t('level.' + m[1])} · ينتهي بعد ${cnt(+m[2], 'day')}` : 'لا يوجد';
+      }
+      case 'consent': return v === '✓' ? 'مسجّلة' : 'غير مسجّلة';
+      case 'rehearsal': return which === 'value' ? `قبل ${cnt(n, 'hour')}` : `خلال آخر ${cnt(n, 'hour')}`;
+      default: return v;
+    }
   }
 
   /* ---------------- Executive ---------------- */
@@ -1003,7 +1103,7 @@
     state.messages.push({ role: 'user', text: q });
     let res;
     if (state.role === 'facility_director') {
-      res = { text: lang === 'ar' ? 'تم تطبيق نطاق صلاحياتك: في هذا العرض يجيب المساعد على أسئلة الأدوار الوطنية فقط، ولا يعرض بيانات منشآت خارج نطاقك.' : 'Your scope is applied: in this demo the assistant answers national roles only and never shows facilities outside your scope.', citations: [], mapActions: [], toolCalls: [] };
+      res = { text: lang === 'ar' ? 'حسب صلاحياتك، يجيب المساعد على أسئلة المستوى الوطني فقط، ولا يعرض بيانات مستشفيات خارج نطاقك.' : 'Your scope is applied: in this demo the assistant answers national roles only and never shows facilities outside your scope.', citations: [], mapActions: [], toolCalls: [] };
     } else res = N.assistant.answer(q, lang, S);
     const m = { role: 'bot', lang, text: res.text, shown: '', citations: res.citations || [], toolCalls: res.toolCalls || [], openRouting: res.openRouting, done: false };
     state.messages.push(m);

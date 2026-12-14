@@ -212,3 +212,14 @@ test('preflight: no backup line → NO_GO', () => {
   l.backup_provider = null;
   try { assert.equal(S.preflight(o, { consent: true, procedure: 'THX-LOB' }).verdict, 'NO_GO'); } finally { l.backup_provider = saved; }
 });
+
+test('Arabic counted nouns follow number agreement', () => {
+  const c = NTCC.algo.arCount;
+  assert.equal(c(1, 'day'), 'يوم واحد');
+  assert.equal(c(2, 'day'), 'يومان');
+  assert.equal(c(5, 'day'), '5 أيام');
+  assert.equal(c(14, 'day'), '14 يومًا');
+  assert.equal(c(100, 'day'), '100 يوم');
+  assert.equal(c(7, 'case'), '7 عمليات');
+  assert.equal(c(289, 'case'), '289 عملية');
+});
