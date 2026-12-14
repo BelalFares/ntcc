@@ -1,0 +1,961 @@
+/* NTCC PoC — UI. Hash router, one map-centred shell, seven views, assistant dock. */
+(function () {
+  const N = window.NTCC;
+  const A = N.algo;
+  const CFG = N.CONFIG;
+  const db = N.data.generate(2030);
+  const S = N.createServices(db);
+
+  /* ---------------- State ---------------- */
+  const saved = JSON.parse(localStorage.getItem('ntcc.prefs') || '{}');
+  const state = {
+    lang: saved.lang || 'ar', theme: saved.theme || 'dark', role: saved.role || 'national_ops', digits: saved.digits || 'latn',
+    hajj: false, sessions: [], extraKpi: { teleDone: 0, kmDone: 0 }, chatOpen: false, messages: [],
+  };
+  const savePrefs = () => localStorage.setItem('ntcc.prefs', JSON.stringify({ lang: state.lang, theme: state.theme, role: state.role, digits: state.digits }));
+  const DEFAULT_LAYERS = { regions: true, facilities: true, links: true, waitlist: false, coverage: false, hajj: false };
+  let mapState = { center: null, zoom: null, highlight: [], layers: { ...DEFAULT_LAYERS }, metric: 'coverage_200km', route: null, panel: null };
+
+  /* Map actions: one shared schema with the assistant (pure reducer). */
+  function applyMapAction(ms, a) {
+    switch (a.type) {
+      case 'fly_to': return { ...ms, center: a.center, zoom: a.zoom };
+      case 'set_filters': return { ...ms, filters: { ...(ms.filters || {}), ...a.filters } };
+      case 'highlight': return { ...ms, highlight: [...a.facility_ids] };
+      case 'show_layer': return { ...ms, layers: { ...ms.layers, [a.layer]: a.visible } };
+      case 'open_panel': return { ...ms, panel: { panel: a.panel, id: a.id } };
+      case 'show_route': return { ...ms, route: { ...a } };
+      case 'set_metric': return { ...ms, metric: a.metric };
+      default: throw new Error('unknown map action: ' + a.type);
+    }
+  }
+  N.applyMapAction = applyMapAction;
+
+  /* ---------------- Helpers ---------------- */
+  const $ = (sel, el = document) => el.querySelector(sel);
+  const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
+  const ar = () => state.lang === 'ar';
+  function t(path, vars) {
+    let v = path.split('.').reduce((o, k) => (o ? o[k] : undefined), N.STR[state.lang]);
+    if (v === undefined) v = path;
+    if (vars && typeof v === 'string') for (const k of Object.keys(vars)) v = v.replace('{' + k + '}', vars[k]);
+    return v;
+  }
+  const locale = () => (ar() ? (state.digits === 'arab' ? 'ar-SA' : 'ar-SA-u-nu-latn') : 'en-US');
+  const fmt = (n, d = 0) => (n === null || n === undefined || Number.isNaN(n) ? '—' : n === Infinity ? '> 60' : new Intl.NumberFormat(locale(), { maximumFractionDigits: d, minimumFractionDigits: d }).format(n));
+  const pctSign = () => (ar() ? '٪' : '%');
+  const fmtPct = (v, d = 0) => (v === null || v === undefined ? '—' : fmt(v * 100, d) + pctSign());
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const nm = (o) => (o ? (ar() ? o.name_ar || o.ar : o.name_en || o.en) : '—');
+  const fname = (id) => nm(db.facById[id]);
+  const rname = (code) => nm(db.regionByCode[code]);
+  const cname = (id) => nm(db.cityById[id]);
+  const pname = (code) => nm(db.procByCode[code]);
+  const sname = (id) => nm(db.staffById[id]);
+  const dateOf = (day) => new Intl.DateTimeFormat(locale(), { day: 'numeric', month: 'short', timeZone: 'Asia/Riyadh' }).format(N.data.dayDate(day));
+  const ICON = { green: '✔', amber: '▲', red: '✖', grey: '○' };
+  const st = (band, label) => `<span class="st ${band || 'grey'}">${ICON[band || 'grey']} ${esc(label)}</span>`;
+  const bandOf = (v, good, warn, higherIsBetter = true) => (higherIsBetter ? (v >= good ? 'green' : v >= warn ? 'amber' : 'red') : v <= good ? 'green' : v <= warn ? 'amber' : 'red');
+  const info = (key) => `<button class="info" data-explain="${key}" title="${esc(t('how'))}">i</button>`;
+  const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+  const inScope = (fid) => state.role !== 'facility_director' || fid === 'F-004';
+  const canAct = () => ['national_ops', 'demo_admin'].includes(state.role);
+
+  /* ---------------- Router ---------------- */
+  function route() {
+    const h = location.hash.slice(1) || '/';
+    const [path, qs] = h.split('?');
+    return { parts: path.split('/').filter(Boolean), params: new URLSearchParams(qs || '') };
+  }
+  function setParams(obj) {
+    const r = route();
+    for (const [k, v] of Object.entries(obj)) (v === null || v === '' || v === undefined ? r.params.delete(k) : r.params.set(k, v));
+    const qs = r.params.toString();
+    history.replaceState(null, '', '#/' + r.parts.join('/') + (qs ? '?' + qs : ''));
+  }
+  let current = { cleanup: [] };
+  function cleanupView() {
+    for (const fn of current.cleanup) try { fn(); } catch (e) { /* ignore */ }
+    current = { cleanup: [] };
+  }
+  const later = (fn, ms) => { const id = setInterval(fn, ms); current.cleanup.push(() => clearInterval(id)); return id; };
+  function chart(el, option) {
+    el.setAttribute('dir', 'ltr');
+    const c = echarts.init(el, null, { renderer: 'canvas' });
+    c.setOption(option);
+    const ro = new ResizeObserver(() => c.resize());
+    ro.observe(el);
+    current.cleanup.push(() => { ro.disconnect(); c.dispose(); });
+    return c;
+  }
+  const axisStyle = () => ({ axisLine: { lineStyle: { color: css('--border') } }, axisLabel: { color: css('--muted'), fontFamily: 'Plex Arabic' }, splitLine: { lineStyle: { color: css('--border'), opacity: 0.5 } }, nameTextStyle: { color: css('--muted') } });
+
+  /* ---------------- Shell ---------------- */
+  const NAV = [
+    ['home', '', '<path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/>'],
+    ['routing', 'routing', '<circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8 17c6-1 2-9 8-10"/>'],
+    ['telesurgery', 'telesurgery', '<path d="M3 12h4l3-7 4 14 3-7h4"/>'],
+    ['planning', 'planning', '<circle cx="12" cy="11" r="7"/><circle cx="12" cy="11" r="2.5"/><path d="M12 18v4"/>'],
+    ['quality', 'quality', '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'],
+    ['executive', 'executive', '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>'],
+  ];
+  function renderShell() {
+    document.documentElement.lang = state.lang;
+    document.documentElement.dir = ar() ? 'rtl' : 'ltr';
+    document.documentElement.dataset.theme = state.theme;
+    document.title = t('product') + ' — NTCC PoC';
+    const now = N.data.NOW;
+    const greg = new Intl.DateTimeFormat(locale(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Riyadh' }).format(now);
+    const hijri = new Intl.DateTimeFormat((ar() ? 'ar-SA' : 'en') + '-u-ca-islamic-umalqura' + (ar() && state.digits === 'latn' ? '-nu-latn' : ''), { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Riyadh' }).format(now);
+    const time = new Intl.DateTimeFormat(locale(), { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Riyadh' }).format(now);
+    $('#root').innerHTML = `
+      <div class="app">
+        <header class="topbar">
+          <div class="brand"><div class="logo">ن</div><div style="min-inline-size:0"><div class="t1">${esc(t('product'))}</div><div class="t2">${esc(t('product_short'))}</div></div></div>
+          <div class="spacer"></div>
+          <div class="dates"><div>${esc(greg)} · <span class="num">${esc(time)}</span></div><div>${esc(hijri)}</div></div>
+          <div class="ctl"><label class="small muted">${esc(t('role'))}</label>
+            <select id="roleSel">${Object.keys(N.STR.ar.roles).map((r) => `<option value="${r}" ${r === state.role ? 'selected' : ''}>${esc(t('roles.' + r))}</option>`).join('')}</select></div>
+          <button class="btn primary" id="chatBtn">✦ ${esc(t('chat'))}</button>
+          <button class="btn ${state.hajj ? 'on' : ''}" id="hajjBtn" title="${esc(t('hajj'))}">🕋 ${esc(t('hajj'))}</button>
+          ${ar() ? `<button class="btn" id="digBtn" title="${esc(t('digits'))}">${state.digits === 'latn' ? '123' : '١٢٣'}</button>` : ''}
+          <button class="btn" id="themeBtn" title="${esc(t('theme'))}">${state.theme === 'dark' ? '☾' : '☀'}</button>
+          <button class="btn" id="langBtn">${esc(t('lang_toggle'))}</button>
+        </header>
+        <nav class="sidenav">${NAV.map(([k, path, svg]) => `<a href="#/${path}" data-nav="${k}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${svg}</svg>${esc(t('nav.' + k))}</a>`).join('')}</nav>
+        <main class="main" id="main"></main>
+        <footer class="footer"><span class="badge-synth">${esc(t('synthetic'))}</span><span class="small">${esc(t('readonly_note'))}</span>${state.role === 'demo_admin' ? `<button class="btn small" id="resetBtn">${esc(t('reset'))}</button>` : '<span></span>'}</footer>
+      </div>
+      <div id="chatRoot"></div>`;
+    $('#roleSel').onchange = (e) => { state.role = e.target.value; savePrefs(); renderShell(); render(); };
+    $('#langBtn').onclick = () => { state.lang = ar() ? 'en' : 'ar'; savePrefs(); renderShell(); render(); };
+    $('#themeBtn').onclick = () => { state.theme = state.theme === 'dark' ? 'light' : 'dark'; savePrefs(); renderShell(); render(); };
+    if ($('#digBtn')) $('#digBtn').onclick = () => { state.digits = state.digits === 'latn' ? 'arab' : 'latn'; savePrefs(); renderShell(); render(); };
+    $('#hajjBtn').onclick = () => {
+      state.hajj = !state.hajj;
+      mapState = { ...mapState, layers: { ...mapState.layers, hajj: state.hajj }, center: null, highlight: [] };
+      renderShell();
+      if (route().parts[0]) location.hash = '#/'; else render();
+    };
+    $('#chatBtn').onclick = () => { state.chatOpen = !state.chatOpen; renderChat(); };
+    if ($('#resetBtn')) $('#resetBtn').onclick = () => { state.sessions = []; state.extraKpi = { teleDone: 0, kmDone: 0 }; state.messages = []; mapState = { ...mapState, highlight: [], route: null, center: null, layers: { ...DEFAULT_LAYERS } }; state.hajj = false; renderShell(); location.hash = '#/'; render(); };
+    renderChat();
+  }
+
+  function render() {
+    cleanupView();
+    document.body.classList.remove('wall');
+    const r = route();
+    const view = r.parts[0] || 'home';
+    $$('.sidenav a').forEach((a) => a.classList.toggle('active', a.dataset.nav === view));
+    const main = $('#main');
+    main.innerHTML = '';
+    const views = { home: renderHome, routing: renderRouting, telesurgery: renderTelesurgery, planning: renderPlanning, quality: renderQuality, executive: renderExecutive, facility: renderFacilityPage };
+    (views[view] || renderHome)(main, r);
+  }
+
+  function viewHead(qKey, extra = '') {
+    return `<div class="viewhead"><div><h1>${esc(t('q.' + qKey))}</h1><div class="sub">${esc(t('nav.' + qKey) || '')} · ${esc(t('as_of'))} ${esc(dateOf(0))}</div></div><div class="spacer"></div>${extra}</div>`;
+  }
+
+  /* ---------------- Explanations ---------------- */
+  function modal(html) {
+    const bg = document.createElement('div');
+    bg.className = 'modal-bg';
+    bg.innerHTML = `<div class="modal">${html}<div class="row" style="margin-block-start:14px"><span class="sep"></span><button class="btn" data-close>${esc(t('close'))}</button></div></div>`;
+    bg.addEventListener('click', (e) => { if (e.target === bg || e.target.hasAttribute('data-close')) bg.remove(); });
+    document.body.appendChild(bg);
+    return bg;
+  }
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-explain]');
+    if (!b) return;
+    e.stopPropagation();
+    modal(`<h2>${esc(t('how'))}</h2><p>${esc(t('explain.' + b.dataset.explain))}</p><p class="muted small">${esc(t('as_of'))} ${esc(dateOf(0))} · seed 2030 · ${esc(t('synthetic'))}</p>`);
+  });
+
+  /* ---------------- Map ---------------- */
+  const KSA_BOUNDS = [[16.4, 35.2], [32.1, 55.4]];
+  const HAJJ_BOUNDS = [[20.95, 38.7], [24.75, 40.5]];
+  function makeMap(el, bounds = KSA_BOUNDS, opts = {}) {
+    const map = L.map(el, { zoomControl: false, attributionControl: false, zoomSnap: 0.25, minZoom: 3, maxZoom: 11 });
+    L.control.zoom({ position: ar() ? 'topleft' : 'topright' }).addTo(map);
+    map.fitBounds(bounds, { padding: [10, 10], ...opts });
+    // Containers get their final size after layout: refit once they do.
+    const ro = new ResizeObserver(() => { map.invalidateSize(); if (!map._userMoved) map.fitBounds(map._fit || bounds, { padding: [10, 10], ...opts }); });
+    ro.observe(el);
+    map.on('dragstart zoomstart', (e) => { if (e.hard !== false && map._ready) map._userMoved = true; });
+    setTimeout(() => { map._ready = true; }, 600);
+    current.cleanup.push(() => { ro.disconnect(); map.remove(); });
+    return map;
+  }
+  const SEQ = ['#0f3a4f', '#155e75', '#0e7490', '#0891b2', '#22d3ee'];
+  const SEQ_LIGHT = ['#d6eef5', '#a5dbe9', '#67c1d8', '#2b9cbc', '#0b6f8f'];
+  const metricHigherIsBetter = { coverage_200km: true, robotic_rate: true, median_travel_km: false, waitlist: false };
+  function metricFmt(metric, v) {
+    if (metric === 'coverage_200km') return fmtPct(v);
+    if (metric === 'median_travel_km') return fmt(v) + (ar() ? ' كم' : ' km');
+    return fmt(v, 1);
+  }
+  function regionLayer(map, metric, onClick) {
+    const vals = S.equity(metric);
+    const byCode = Object.fromEntries(vals.map((v) => [v.region, v]));
+    const xs = vals.map((v) => v.value);
+    const lo = Math.min(...xs), hi = Math.max(...xs);
+    const pal = state.theme === 'dark' ? SEQ : SEQ_LIGHT;
+    const color = (v) => pal[Math.min(4, Math.floor(((v - lo) / (hi - lo || 1)) * 5))];
+    const layer = L.geoJSON(window.NTCC_REGIONS_GEO, {
+      style: (f) => ({ fillColor: color(byCode[f.properties.code].value), fillOpacity: 0.82, color: css('--bg'), weight: 1.2 }),
+      onEachFeature: (f, l) => {
+        const v = byCode[f.properties.code];
+        l.bindTooltip(`<b>${esc(rname(f.properties.code))}</b><br>${esc(t('metric.' + metric))}: <b class="num">${esc(metricFmt(metric, v.value))}</b>`, { sticky: true, direction: 'top' });
+        l.on('mouseover', () => l.setStyle({ weight: 2.5, color: css('--accent') }));
+        l.on('mouseout', () => l.setStyle({ weight: 1.2, color: css('--bg') }));
+        if (onClick) l.on('click', () => onClick(f.properties.code));
+      },
+    }).addTo(map);
+    return { layer, lo, hi, pal };
+  }
+  function cityLabels(map) {
+    const g = L.layerGroup();
+    for (const c of db.cities) {
+      if (c.pop < 400000 && !['JZN', 'NJN', 'HAL', 'TBK', 'NBR', 'JWF', 'BAH'].includes(c.region)) continue;
+      L.marker([c.lat, c.lon], { interactive: false, icon: L.divIcon({ className: 'map-label', html: esc(cname(c.id)), iconSize: [90, 14], iconAnchor: [45, -10] }) }).addTo(g);
+    }
+    return g.addTo(map);
+  }
+  function facilityIcon(f, hl) {
+    const rs = db.robots.filter((r) => r.facility === f.id);
+    const rd = S.readiness(f.id);
+    const col = { green: css('--green'), amber: css('--amber'), red: css('--red') }[rd.band] || '#64748b';
+    const size = 16 + Math.min(4, rs.length) * 4;
+    const hub = f.telesurgery_role === 'console_hub';
+    const remote = f.telesurgery_role === 'remote_site';
+    const radius = hub ? '6px' : remote ? '3px' : '50%';
+    const rot = remote ? 'transform:rotate(45deg);' : '';
+    const inner = remote ? `<span style="transform:rotate(-45deg)">${rs.length}</span>` : rs.length;
+    return L.divIcon({ className: '', iconSize: [size, size], iconAnchor: [size / 2, size / 2],
+      html: `<div class="fac-dot ${hl ? 'hl' : ''}" style="width:${size}px;height:${size}px;border-radius:${radius};${rot}background:${col};border-color:${state.theme === 'dark' ? '#0a1020' : '#fff'}">${inner}</div>` });
+  }
+  function facilityLayer(map, { highlight = [], onClick } = {}) {
+    const g = L.layerGroup();
+    for (const f of db.facilities) {
+      if (!inScope(f.id)) continue;
+      const hasRobots = db.robots.some((r) => r.facility === f.id);
+      const hl = highlight.includes(f.id);
+      let m;
+      if (!hasRobots) m = L.circleMarker([f.lat, f.lon], { radius: hl ? 7 : 3, color: hl ? css('--accent') : css('--faint'), weight: hl ? 3 : 1, fillColor: css('--faint'), fillOpacity: 0.8 });
+      else m = L.marker([f.lat, f.lon], { icon: facilityIcon(f, hl), zIndexOffset: hl ? 1000 : 0 });
+      const rd = S.readiness(f.id);
+      m.bindTooltip(`<b>${esc(nm(f))}</b><br>${esc(t('readiness'))}: ${rd.score === null ? esc(t('band.none')) : `<b class="num">${fmt(rd.score)}</b> · ${esc(t('band.' + rd.band))}`}<br><span class="muted">${esc(nm(db.sectors[f.sector]))} · ${esc(rname(f.region))}</span>`, { direction: 'top' });
+      if (onClick) m.on('click', () => onClick(f.id));
+      m.addTo(g);
+    }
+    return g.addTo(map);
+  }
+  function curve(a, b, bend = 0.18) {
+    const pts = [];
+    const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    const cx = mx - dy * bend, cy = my + dx * bend;
+    for (let i = 0; i <= 32; i++) {
+      const u = i / 32;
+      pts.push([(1 - u) ** 2 * a[0] + 2 * (1 - u) * u * cx + u ** 2 * b[0], (1 - u) ** 2 * a[1] + 2 * (1 - u) * u * cy + u ** 2 * b[1]]);
+    }
+    return pts;
+  }
+  const linkColor = (g) => (g >= 0.98 ? css('--green') : g >= 0.9 ? css('--amber') : css('--red'));
+  function linkLayer(map, { live = null } = {}) {
+    const g = L.layerGroup();
+    for (const l of db.links) {
+      if (!inScope(l.console_facility) && !inScope(l.remote_facility)) continue;
+      const a = db.facById[l.console_facility], b = db.facById[l.remote_facility];
+      const isLive = live && live === l.id;
+      const pl = L.polyline(curve([a.lat, a.lon], [b.lat, b.lon]), { color: isLive ? css('--accent') : linkColor(l.greenShare24h), weight: isLive ? 4 : 2, opacity: 0.9, className: isLive ? 'link-live' : '', dashArray: l.backup_provider ? null : '4 6' });
+      pl.bindTooltip(`<b>${l.id}</b> · ${esc(fname(l.console_facility))} → ${esc(fname(l.remote_facility))}<br>${fmtPct(l.greenShare24h, 1)} ${esc(t('green24'))}${l.backup_provider ? '' : ' · ' + esc(t('check.backup')) + ' ✖'}`, { sticky: true });
+      pl.addTo(g);
+    }
+    return g.addTo(map);
+  }
+  function waitlistLayer(map) {
+    const g = L.layerGroup();
+    const counts = {};
+    for (const w of db.waitlist) counts[w.home] = (counts[w.home] || 0) + 1;
+    for (const c of db.cities) {
+      const n = counts[c.id] || 0;
+      if (!n) continue;
+      L.circle([c.lat, c.lon], { radius: Math.sqrt(n) * 9000, color: css('--violet'), weight: 1, fillColor: css('--violet'), fillOpacity: 0.28 })
+        .bindTooltip(`${esc(cname(c.id))}: <b class="num">${fmt(n)}</b> ${esc(t('kpi.waitlist'))}`).addTo(g);
+    }
+    return g.addTo(map);
+  }
+  function coverageLayer(map, sites, color, dash) {
+    const g = L.layerGroup();
+    for (const f of sites) L.circle([f.lat, f.lon], { radius: CFG.planning.radius_km * 1000, color, weight: 1.2, fill: true, fillOpacity: 0.05, dashArray: dash, interactive: false }).addTo(g);
+    return g.addTo(map);
+  }
+  const HAJJ_ZONES = [['المسجد الحرام', 'Masjid al-Haram', 21.4225, 39.8262, 2500], ['منى', 'Mina', 21.4133, 39.8933, 3000], ['مزدلفة', 'Muzdalifah', 21.3939, 39.9367, 2500], ['عرفات', 'Arafat', 21.3549, 39.9841, 3500], ['المسجد النبوي', 'Prophet’s Mosque', 24.4672, 39.6111, 2500]];
+  function hajjLayer(map) {
+    const g = L.layerGroup();
+    for (const [a, e, lat, lon, r] of HAJJ_ZONES) L.circle([lat, lon], { radius: r, color: css('--amber'), weight: 2, fillOpacity: 0.12 }).bindTooltip(`${esc(ar() ? a : e)} (${ar() ? 'تقريبي' : 'approx.'})`, { permanent: false }).addTo(g);
+    return g.addTo(map);
+  }
+
+  /* ---------------- KPI strip ---------------- */
+  let kpiCache = null;
+  const kpis = () => (kpiCache && kpiCache.key === JSON.stringify(state.extraKpi) ? kpiCache.v : (kpiCache = { key: JSON.stringify(state.extraKpi), v: S.kpis(state.extraKpi) }).v);
+  function kpiValue(k, v) {
+    if (k === 'robot_utilization') return fmtPct(v);
+    if (k === 'access_gap') return fmt(v, 1) + '×';
+    return fmt(v);
+  }
+  function kpiStrip(el, { large = false } = {}) {
+    if (state.role === 'facility_director') {
+      const f = db.facById['F-004'];
+      const rd = S.readiness(f.id);
+      const items = [
+        [t('readiness'), `${fmt(rd.score)} ${''}`, 'readiness'],
+        [t('kpi.robots'), fmt(db.robots.filter((r) => r.facility === f.id).length), null],
+        [t('util90'), fmtPct(S.facilityUtilization(f.id, -90, -1)), 'robot_utilization'],
+        [t('schedule'), fmt(db.surgeries.filter((x) => x.f === f.id && x.status === 'planned' && x.day <= 14).length), null],
+        [t('alerts'), fmt(S.alerts().filter((a) => a.facility === f.id).length), null],
+      ];
+      el.innerHTML = items.map(([l, v, ex]) => `<div class="kpi"><div class="lbl"><span>${esc(l)}</span>${ex ? info(ex) : ''}</div><div class="val num">${esc(v)}</div></div>`).join('') + `<div class="small muted" style="grid-column:1/-1">🔒 ${esc(t('scope_note'))}</div>`;
+      return;
+    }
+    if (state.hajj) {
+      const mkMdn = db.facilities.filter((f) => ['MKA', 'MDN'].includes(f.region) && db.robots.some((r) => r.facility === f.id));
+      const free = mkMdn.reduce((s, f) => {
+        const rs = db.robots.filter((r) => r.facility === f.id && r.status !== 'down').length;
+        const booked = db.surgeries.filter((x) => x.f === f.id && x.status === 'planned' && x.day >= 1 && x.day <= 14).reduce((a, x) => a + x.dur + 30, 0);
+        return s + Math.max(0, rs * 600 * 10 - booked) / 60;
+      }, 0);
+      const items = [
+        ['hubs_standby', db.facilities.filter((f) => f.telesurgery_role === 'console_hub' && ['RYD', 'MKA'].includes(f.region)).length],
+        ['proctors_on_call', db.staff.filter((s) => s.level === 'proctor' && ['F-001', 'F-002', 'F-004'].includes(s.facility)).length],
+        ['surge_hours', Math.round(free)],
+        ['remote_ready', db.facilities.filter((f) => f.telesurgery_role === 'remote_site' && ['MKA', 'MDN'].includes(f.region) && S.readiness(f.id).band === 'green').length],
+      ];
+      el.innerHTML = items.map(([k, v]) => `<div class="kpi" style="border-color:var(--amber)"><div class="lbl"><span>🕋 ${esc(t('hajj_kpi.' + k))}</span></div><div class="val num">${fmt(v)}</div></div>`).join('') +
+        `<div class="kpi"><div class="lbl"><span>${esc(t('kpi.transfers_avoided'))}</span></div><div class="val num">${fmt(kpis().transfers_avoided.value)}</div></div>`;
+      return;
+    }
+    const K = kpis();
+    const keys = ['transfers_avoided', 'km_avoided', 'median_days_to_surgery', 'robot_utilization', 'access_gap'];
+    el.innerHTML = keys.map((k) => `<div class="kpi" data-kpi="${k}"><div class="lbl"><span>${esc(t('kpi.' + k))}</span>${info(k)}</div><div class="val num">${esc(kpiValue(k, K[k].value))}</div><div class="spark"></div></div>`).join('');
+    for (const k of keys) {
+      const sp = $(`[data-kpi="${k}"] .spark`, el);
+      chart(sp, {
+        animation: false, grid: { left: 2, right: 2, top: 4, bottom: 2 }, xAxis: { type: 'category', show: false, data: K[k].series.map((_, i) => i) }, yAxis: { type: 'value', show: false, scale: true },
+        series: [{ type: 'line', data: K[k].series, smooth: true, symbol: 'none', lineStyle: { color: css('--accent'), width: large ? 3 : 2 }, areaStyle: { color: css('--accent'), opacity: 0.12 } }],
+      });
+    }
+  }
+
+  /* ---------------- Home: national map ---------------- */
+  function renderHome(main) {
+    main.innerHTML = viewHead('home') + '<div class="kpis" id="kpis"></div>' + `
+      <div class="mapwrap" style="margin-block-start:12px">
+        <div class="map" id="map"></div>
+        <div class="overlay ov-layers" id="layersBox"></div>
+        <div class="overlay ov-legend" id="legendBox"></div>
+        <aside class="mapside" id="side"></aside>
+      </div>`;
+    kpiStrip($('#kpis'));
+    const map = makeMap($('#map'));
+    let groups = [];
+    function draw() {
+      groups.forEach((g) => map.removeLayer(g));
+      groups = [];
+      const L_ = mapState.layers;
+      let reg = null;
+      if (L_.regions) { reg = regionLayer(map, mapState.metric); groups.push(reg.layer); }
+      groups.push(cityLabels(map));
+      if (L_.coverage) groups.push(coverageLayer(map, S.activeSites(), css('--accent'), '4 6'));
+      if (L_.waitlist) groups.push(waitlistLayer(map));
+      if (L_.links) groups.push(linkLayer(map, { live: state.sessions.find((s) => s.state !== 'completed' && s.state !== 'scheduled')?.option.link }));
+      if (L_.hajj) groups.push(hajjLayer(map));
+      if (mapState.route) {
+        const r = mapState.route;
+        const c = db.cityById[r.from_city], f = db.facById[r.to_facility];
+        const g = L.layerGroup().addTo(map);
+        L.polyline(curve([c.lat, c.lon], [f.lat, f.lon], 0.1), { color: css('--green'), weight: 3, dashArray: '2 6' }).addTo(g);
+        if (r.console_facility) { const h = db.facById[r.console_facility]; L.polyline(curve([h.lat, h.lon], [f.lat, f.lon]), { color: css('--accent'), weight: 4, className: 'link-live' }).addTo(g); }
+        groups.push(g);
+      }
+      if (L_.facilities) groups.push(facilityLayer(map, { highlight: mapState.highlight, onClick: openFacility }));
+      // Layers box
+      $('#layersBox').innerHTML = `<b class="small">${esc(t('layers.title'))}</b>` + Object.keys(DEFAULT_LAYERS).map((k) => `<label><input type="checkbox" data-layer="${k}" ${L_[k] ? 'checked' : ''}> ${esc(t('layers.' + k))}</label>`).join('') +
+        `<div style="margin-block-start:8px"><b class="small">${esc(t('metric.title'))}</b> ${info(mapState.metric)}</div><select id="metricSel" style="inline-size:100%;margin-block-start:4px">${['coverage_200km', 'robotic_rate', 'median_travel_km', 'waitlist'].map((m) => `<option value="${m}" ${m === mapState.metric ? 'selected' : ''}>${esc(t('metric.' + m))}</option>`).join('')}</select>`;
+      $$('[data-layer]').forEach((cb) => (cb.onchange = () => { mapState = applyMapAction(mapState, { type: 'show_layer', layer: cb.dataset.layer, visible: cb.checked }); setParams({ layers: Object.keys(mapState.layers).filter((k) => mapState.layers[k]).join(',') }); draw(); }));
+      $('#metricSel').onchange = (e) => { mapState = applyMapAction(mapState, { type: 'set_metric', metric: e.target.value }); setParams({ metric: e.target.value }); draw(); };
+      // Legend
+      const sym = (shape, label) => `<div class="row small" style="gap:6px;margin-block:2px">${shape}<span>${esc(label)}</span></div>`;
+      $('#legendBox').innerHTML = (reg ? `<b class="small">${esc(t('metric.' + mapState.metric))}</b><div class="legend-steps">${reg.pal.map((c) => `<i style="background:${c}"></i>`).join('')}</div><div class="legend-ends"><span class="num">${esc(metricFmt(mapState.metric, reg.lo))}</span><span class="num">${esc(metricFmt(mapState.metric, reg.hi))}</span></div>` : '') +
+        `<div style="margin-block-start:8px">` +
+        sym(`<span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:var(--muted)"></span>`, ar() ? 'مركز تحكم' : 'Console hub') +
+        sym(`<span style="display:inline-block;width:10px;height:10px;transform:rotate(45deg);background:var(--muted)"></span>`, ar() ? 'موقع جراحة عن بعد' : 'Telesurgery remote site') +
+        sym(`<span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:var(--muted)"></span>`, ar() ? 'برنامج روبوتي' : 'Robotic program') +
+        `<div class="row small" style="gap:8px;margin-block-start:4px">${st('green', t('band.green'))}${st('amber', t('band.amber'))}${st('red', t('band.red'))}</div></div>`;
+      if (mapState.center || state.hajj || state.role === 'facility_director') map._userMoved = true;
+      if (mapState.center) { map.flyTo([mapState.center[1], mapState.center[0]], mapState.zoom || 6, { duration: 1.2 }); mapState = { ...mapState, center: null }; }
+      else if (state.hajj) map.flyToBounds(HAJJ_BOUNDS, { duration: 1.2 });
+      else if (state.role === 'facility_director') map.flyTo([db.facById['F-004'].lat, db.facById['F-004'].lon], 7);
+    }
+    // URL → state (shareable filters)
+    const p = route().params;
+    if (p.get('metric')) mapState.metric = p.get('metric');
+    if (p.get('layers')) { const on = p.get('layers').split(','); mapState.layers = Object.fromEntries(Object.keys(DEFAULT_LAYERS).map((k) => [k, on.includes(k)])); }
+    draw();
+    current.refresh = () => { draw(); };
+    // Side: alerts
+    const al = S.alerts().filter((a) => inScope(a.facility));
+    $('#side').innerHTML = `<h2 style="margin:0 0 8px;font-size:15px">${esc(t('alerts'))} <span class="st red num">${fmt(al.length)}</span></h2>` + al.slice(0, 40).map((a) => alertRow(a)).join('');
+    $$('#side [data-fac]').forEach((el) => (el.onclick = () => openFacility(el.dataset.fac)));
+  }
+  function alertText(a) {
+    const d = a.data;
+    switch (a.kind) {
+      case 'instrument': return ar() ? `${d.kind_ar}: متبقٍ ${fmt(d.uses)} استخدام والروبوت ${a.robot} محجوز (${fmt(d.booked)} حالة خلال يومين)` : `${d.kind}: ${fmt(d.uses)} use left, robot ${a.robot} booked (${fmt(d.booked)} cases in 2 days)`;
+      case 'consumable': return ar() ? `${d.name_ar}: ${fmt(d.days, 1)} يوم تغطية` : `${d.name_en}: ${fmt(d.days, 1)} days of cover`;
+      case 'maintenance': return ar() ? `${a.robot}: ${t('status.' + d.status)} · خطر ${fmt(d.risk, 2)} · صيانة ${d.due <= 7 ? 'بعد ' + fmt(d.due) + ' يوم' : ''}` : `${a.robot}: ${t('status.' + d.status)} · risk ${fmt(d.risk, 2)}${d.due <= 7 ? ' · service in ' + fmt(d.due) + ' days' : ''}`;
+      case 'licence': return ar() ? `${sname(a.staff)}: ينتهي الترخيص بعد ${fmt(d.days)} يومًا · ${fmt(d.planned_after)} عمليات مجدولة بعده` : `${sname(a.staff)}: licence expires in ${fmt(d.days)} days · ${fmt(d.planned_after)} planned cases after`;
+      case 'privilege': return ar() ? `${sname(a.staff)}: امتياز ${pname(d.procedure)} ينتهي بعد ${fmt(d.days)} يومًا` : `${sname(a.staff)}: ${pname(d.procedure)} privilege expires in ${fmt(d.days)} days`;
+      default: return a.kind;
+    }
+  }
+  function alertRow(a) {
+    return `<div class="alert ${a.severity}" data-fac="${a.facility}"><span class="ic">${ICON[a.severity]}</span><div><div class="small"><b>${esc(t('alert_kind.' + a.kind))}</b> · ${esc(fname(a.facility))}</div><div class="small">${esc(alertText(a))}</div></div></div>`;
+  }
+
+  /* ---------------- Facility drawer ---------------- */
+  function openFacility(fid) {
+    const main = $('#main');
+    $('.drawer', main)?.remove();
+    const d = document.createElement('div');
+    d.className = 'drawer';
+    main.appendChild(d);
+    const charts = [];
+    const close = () => { charts.forEach((c) => c.dispose()); d.remove(); };
+    current.cleanup.push(close);
+    if (!db.facById[fid] || !inScope(fid)) {
+      d.innerHTML = `<div class="dh"><h2>${esc(t('not_found'))}</h2><span class="sep"></span><button class="btn" data-x>✕</button></div>`;
+      $('[data-x]', d).onclick = close;
+      return;
+    }
+    d.innerHTML = facilityHTML(fid, true);
+    $('[data-x]', d).onclick = close;
+    wireFacility(d, fid, charts);
+  }
+  function renderFacilityPage(main, r) {
+    const fid = r.parts[1];
+    if (!db.facById[fid] || !inScope(fid)) { main.innerHTML = viewHead('facility') + `<div class="scroll"><div class="panel">${esc(t('not_found'))}</div></div>`; return; }
+    main.innerHTML = viewHead('facility') + `<div class="scroll">${facilityHTML(fid, false)}</div>`;
+    const charts = [];
+    current.cleanup.push(() => charts.forEach((c) => c.dispose()));
+    wireFacility(main, fid, charts);
+  }
+  function facilityHTML(fid, drawer) {
+    const f = db.facById[fid];
+    const rd = S.readiness(fid);
+    const rs = db.robots.filter((r) => r.facility === fid);
+    const head = `<div class="${drawer ? 'dh' : 'row'}"><div><div class="muted small">${esc(t('q.facility'))}</div><h2>${esc(nm(f))}</h2>
+      <div class="row small muted">${esc(nm(db.sectors[f.sector]))} · ${esc(rname(f.region))} · ${fmt(f.beds)} ${ar() ? 'سرير' : 'beds'} · ${f.id}${f.telesurgery_role !== 'none' ? ' · ' + esc(f.telesurgery_role === 'console_hub' ? (ar() ? 'مركز تحكم' : 'console hub') : ar() ? 'موقع جراحة عن بعد' : 'remote site') : ''}</div></div><span class="sep"></span>${drawer ? `<a class="btn small" href="#/facility/${fid}">↗</a><button class="btn" data-x>✕</button>` : ''}</div>`;
+    if (rd.score === null) return head + `<div class="${drawer ? 'db' : ''}"><div class="panel">${st('grey', t('band.none'))}<p class="muted">${esc(t('no_program'))}</p></div></div>`;
+    const comps = Object.entries(rd.components);
+    const sum = comps.reduce((s, [, c]) => s + c.contribution, 0);
+    const readiness = `<div class="panel"><h2>${esc(t('readiness'))} ${info('readiness')}</h2>
+      <div class="row" style="gap:16px;align-items:flex-end"><div class="score-big num">${fmt(rd.score)}</div>${st(rd.band, t('band.' + rd.band))}<span class="small muted num">Σ = ${fmt(sum, 1)}</span></div>
+      <table style="margin-block-start:8px"><tr><th></th><th>${ar() ? 'القيمة' : 'Value'}</th><th>${ar() ? 'الوزن' : 'Weight'}</th><th>${ar() ? 'المساهمة' : 'Points'}</th></tr>
+      ${comps.map(([k, c]) => `<tr><td>${esc(t('comp.' + k))}</td><td style="min-inline-size:140px"><div class="row"><div class="bar" style="flex:1"><i style="inline-size:${(c.value * 100).toFixed(0)}%;background:${c.value >= 0.8 ? 'var(--green)' : c.value >= 0.6 ? 'var(--amber)' : 'var(--red)'}"></i></div><span class="num small">${fmtPct(c.value)}</span></div></td><td class="num">${fmt(c.weight)}</td><td class="num">${fmt(c.contribution, 1)}</td></tr>`).join('')}
+      </table></div>`;
+    const robots = `<div class="panel"><h2>${esc(t('robots'))}</h2><table><tr><th>ID</th><th>${ar() ? 'المنصة' : 'Platform'}</th><th>${ar() ? 'الحالة' : 'Status'}</th><th>${esc(t('util90'))}</th><th>${esc(t('risk'))}</th><th>${esc(t('next_service'))}</th></tr>
+      ${rs.map((r) => { const u = S.robotUtilization(r.id, -90, -1); const risk = S.maintenanceRisk(r); return `<tr><td class="num">${r.id}</td><td>${esc(r.platform)}</td><td>${st(r.status === 'down' ? 'red' : r.status === 'maintenance' ? 'amber' : 'green', t('status.' + r.status))}</td><td class="num">${fmtPct(u)} ${u < CFG.assets.idle_max ? st('amber', t('idle')) : u > CFG.assets.overloaded_min ? st('red', t('overloaded')) : ''}</td><td class="num">${fmt(risk, 2)}</td><td class="num">${esc(t('in_days', { n: fmt(r.next_service_day) }))}</td></tr>`; }).join('')}</table>
+      <h3>${esc(t('instruments'))}</h3><table>${db.instruments.filter((i) => rs.some((r) => r.id === i.robot)).sort((a, b) => a.uses_remaining - b.uses_remaining).slice(0, 5).map((i) => `<tr><td class="num">${i.robot}</td><td>${esc(ar() ? i.kind_ar : i.kind)}</td><td>${st(i.uses_remaining <= 1 ? 'red' : i.uses_remaining <= 3 ? 'amber' : 'green', fmt(i.uses_remaining) + ' / ' + fmt(i.max_uses) + ' ' + t('uses_left'))}</td></tr>`).join('')}</table>
+      <h3>${esc(t('consumables'))}</h3><table>${db.consumables.filter((c) => c.facility === fid).map((c) => { const dc = S.daysOfCover(fid, c.sku); return `<tr><td class="num">${c.sku}</td><td>${esc(ar() ? c.name_ar : c.name_en)}${c.critical ? ' <span class="muted small">(' + (ar() ? 'حرج' : 'critical') + ')</span>' : ''}</td><td>${st(dc <= 7 ? 'red' : dc <= 14 ? 'amber' : 'green', fmt(dc, 1) + ' ' + t('days_cover'))}</td></tr>`; }).join('')}</table></div>`;
+    const surgeons = db.staff.filter((s) => s.facility === fid && s.role === 'surgeon');
+    const counts = ['anesthetist', 'bedside_assistant', 'nurse', 'technician'].map((r) => [r, db.staff.filter((s) => s.facility === fid && s.role === r).length]);
+    const team = `<div class="panel"><h2>${esc(t('team'))}</h2><table><tr><th>${ar() ? 'الجراح' : 'Surgeon'}</th><th>${ar() ? 'التخصص' : 'Specialty'}</th><th>${ar() ? 'المستوى' : 'Level'}</th><th>${esc(t('cases'))}</th><th>${esc(t('licence'))}</th></tr>
+      ${surgeons.map((s) => `<tr><td>${esc(nm(s))}</td><td class="small">${esc(nm(db.specialties[s.specialty]))}</td><td>${esc(t('level.' + s.level))}</td><td class="num">${fmt(S.surgeonVolume(s.id))}</td><td>${s.licence_expires_day <= 60 ? st(s.licence_expires_day <= 30 ? 'red' : 'amber', t('in_days', { n: fmt(s.licence_expires_day) })) : st('green', ar() ? 'ساري' : 'valid')}</td></tr>`).join('')}</table>
+      <div class="row small muted" style="margin-block-start:8px">${counts.map(([r, n]) => `<span>${esc({ anesthetist: ar() ? 'تخدير' : 'Anesthetists', bedside_assistant: ar() ? 'مساعدو السرير' : 'Bedside assistants', nurse: ar() ? 'تمريض' : 'Nurses', technician: ar() ? 'فنيون' : 'Technicians' }[r])}: <b class="num">${fmt(n)}</b></span>`).join(' · ')}</div></div>`;
+    const fo = S.facilityOutcome(fid);
+    const nat = S.nationalRate();
+    const outcomes = `<div class="panel"><h2>${esc(t('outcomes'))}</h2><div class="grid g3"><div><div class="muted small">${esc(t('cases'))}</div><div class="num" style="font-size:22px;font-weight:700">${fmt(fo.n)}</div></div>
+      <div><div class="muted small">${esc(t('cd3'))}</div><div class="num" style="font-size:22px;font-weight:700">${fo.n ? fmtPct(fo.events / fo.n, 1) : '—'}</div></div><div><div class="muted small">${esc(t('national'))}</div><div class="num" style="font-size:22px;font-weight:700">${fmtPct(nat, 1)}</div></div></div></div>`;
+    const sched = `<div class="panel"><h2>${esc(t('schedule'))}</h2><div class="chart" data-gantt style="block-size:${80 + rs.length * 46}px"></div></div>`;
+    return head + `<div class="${drawer ? 'db' : ''}"><div class="grid">${readiness}${sched}${robots}${team}${outcomes}</div></div>`;
+  }
+  function wireFacility(root, fid, charts) {
+    const el = $('[data-gantt]', root);
+    if (!el) return;
+    const rs = db.robots.filter((r) => r.facility === fid);
+    const cases = db.surgeries.filter((x) => x.f === fid && x.status === 'planned' && x.day >= 1 && x.day <= 14);
+    const specCol = { URO: '#38bdf8', GEN: '#2dd4bf', CRS: '#a78bfa', HPB: '#f472b6', GYN: '#fb923c', THX: '#facc15', CAR: '#f87171', HNS: '#4ade80', TRN: '#c084fc' };
+    const base = N.data.DAY0 + 4 * 3600000; // 07:00 Riyadh
+    const data = cases.map((x) => ({ value: [rs.findIndex((r) => r.id === x.r), base + x.day * 86400000 + x.start * 60000, base + x.day * 86400000 + (x.start + x.dur) * 60000, x.p, x.mode], itemStyle: { color: specCol[x.p.split('-')[0]] } }));
+    el.setAttribute('dir', 'ltr');
+    const c = echarts.init(el);
+    charts.push(c);
+    c.setOption({
+      animation: false, grid: { left: 60, right: 14, top: 10, bottom: 30 },
+      tooltip: { formatter: (p) => `${esc(pname(p.value[3]))}<br>${new Date(p.value[1]).toLocaleString(locale(), { timeZone: 'Asia/Riyadh', weekday: 'short', hour: '2-digit', minute: '2-digit' })}${p.value[4] === 'telesurgery' ? ' · ' + esc(t('mode.telesurgery')) : ''}` },
+      xAxis: { type: 'time', min: base + 86400000 - 4 * 3600000, max: base + 15 * 86400000 - 4 * 3600000, ...axisStyle(), axisLabel: { color: css('--muted'), formatter: (v) => new Intl.DateTimeFormat(locale(), { day: 'numeric', month: 'numeric', timeZone: 'Asia/Riyadh' }).format(v) } },
+      yAxis: { type: 'category', data: rs.map((r) => r.id), ...axisStyle() },
+      series: [{ type: 'custom', encode: { x: [1, 2], y: 0 }, data,
+        renderItem: (params, api) => {
+          const s = api.coord([api.value(1), api.value(0)]), e = api.coord([api.value(2), api.value(0)]);
+          const h = api.size([0, 1])[1] * 0.6;
+          return { type: 'rect', shape: { x: s[0], y: s[1] - h / 2, width: Math.max(2, e[0] - s[0]), height: h }, style: api.style() };
+        } }],
+    });
+    const ro = new ResizeObserver(() => c.resize());
+    ro.observe(el);
+    current.cleanup.push(() => ro.disconnect());
+  }
+
+  /* ---------------- Routing ---------------- */
+  function renderRouting(main, r) {
+    const wlId = r.params.get('wl') || 'WL-JZN-0001';
+    const reg = r.params.get('region') || '';
+    const pri = r.params.get('priority') || '';
+    main.innerHTML = viewHead('routing') + `<div class="scroll"><div class="grid" style="grid-template-columns:minmax(330px,0.8fr) 1.6fr;align-items:start">
+      <div class="panel" style="position:sticky;inset-block-start:0"><h2>${esc(t('waitlist'))}</h2>
+        <div class="row"><select id="fReg"><option value="">${esc(t('region'))}: ${esc(t('all'))}</option>${db.regions.map((x) => `<option value="${x.code}" ${x.code === reg ? 'selected' : ''}>${esc(nm(x))}</option>`).join('')}</select>
+        <select id="fPri"><option value="">${esc(t('priority'))}: ${esc(t('all'))}</option>${['P1', 'P2', 'P3', 'P4'].map((p) => `<option ${p === pri ? 'selected' : ''}>${p}</option>`).join('')}</select></div>
+        <div style="max-block-size:calc(100vh - 290px);overflow:auto;margin-block-start:8px"><table id="wlTable"></table></div></div>
+      <div id="optsCol"></div></div></div>`;
+    $('#fReg').onchange = (e) => { setParams({ region: e.target.value }); renderRouting(main, route()); };
+    $('#fPri').onchange = (e) => { setParams({ priority: e.target.value }); renderRouting(main, route()); };
+    const list = db.waitlist.filter((w) => (!reg || db.cityById[w.home].region === reg) && (!pri || w.priority === pri) && (state.role !== 'facility_director' || w.referring === 'F-004'))
+      .sort((a, b) => (a.id === 'WL-JZN-0001' ? -1 : b.id === 'WL-JZN-0001' ? 1 : a.priority.localeCompare(b.priority) || a.referred_day - b.referred_day)).slice(0, 120);
+    $('#wlTable').innerHTML = `<tr><th>ID</th><th>${esc(t('procedure'))}</th><th>${esc(t('home_city'))}</th><th>${esc(t('priority'))}</th><th>${esc(t('referred'))}</th></tr>` +
+      list.map((w) => `<tr class="click ${w.id === wlId ? 'sel' : ''}" data-wl="${w.id}"><td class="num small" style="white-space:nowrap">${w.id}</td><td class="small">${esc(pname(w.procedure))}</td><td class="small">${esc(cname(w.home))}</td><td>${st(w.priority === 'P1' ? 'red' : w.priority === 'P2' ? 'amber' : 'grey', w.priority)}</td><td class="num">${fmt(-w.referred_day)}</td></tr>`).join('');
+    $$('#wlTable [data-wl]').forEach((tr) => (tr.onclick = () => { setParams({ wl: tr.dataset.wl }); renderRouting(main, route()); }));
+    renderOptions($('#optsCol'), wlId);
+  }
+  function renderOptions(col, wlId) {
+    const w = db.waitlist.find((x) => x.id === wlId);
+    if (!w) { col.innerHTML = `<div class="panel">${esc(t('not_found'))}</div>`; return; }
+    const res = S.recommend(wlId);
+    const p = db.procByCode[w.procedure];
+    const patient = `<div class="panel"><div class="row"><div><div class="muted small">${esc(t('options_for'))}</div><h2 style="margin:0">${w.id} · ${esc(pname(w.procedure))} ${p.telesurgery_eligible ? `<span class="st grey">${ar() ? 'مؤهل للجراحة عن بعد' : 'telesurgery-eligible'}</span>` : ''}</h2>
+      <div class="small muted">${ar() ? 'رمز مستعار' : 'Pseudonym'} ${w.patient} · ${w.age_band} · ${w.sex === 'F' ? (ar() ? 'أنثى' : 'female') : ar() ? 'ذكر' : 'male'} · ${esc(cname(w.home))} · ${esc(t('priority'))} ${w.priority} · ${esc(t('referred'))} <span class="num">${fmt(-w.referred_day)}</span></div></div><span class="sep"></span>${info('routing')}</div>
+      <div class="map" id="rmap" style="block-size:260px;border-radius:10px;margin-block-start:10px"></div>
+      <div class="small muted" style="margin-block-start:6px">⚖ ${esc(t('human_decides'))}</div></div>`;
+    if (!res.options.length) { col.innerHTML = patient + `<div class="panel">${st('red', t('no_provider'))}</div>`; drawRouteMap(w, []); return; }
+    col.innerHTML = patient + res.options.map((o, i) => optionCard(o, i, w)).join('');
+    drawRouteMap(w, res.options);
+    $$('[data-accept]', col).forEach((b) => (b.onclick = () => acceptOption(w, res.options.find((o) => o.id === b.dataset.accept))));
+  }
+  function optionCard(o, i, w) {
+    const s = o.surgeon ? db.staffById[o.surgeon] : null;
+    const modeBand = { telesurgery: 'green', travel: 'amber', local: 'grey' }[o.mode];
+    const factors = Object.entries(o.factors).map(([k, f]) => `<div class="fac" title="${esc(ar() ? f.explanation_ar : f.explanation_en)}"><span>${esc(t('factor.' + k))}</span><div><div class="bar"><i style="inline-size:${(f.value * 100).toFixed(0)}%"></i></div><div class="muted" style="font-size:11px">${esc(ar() ? f.explanation_ar : f.explanation_en)}</div></div><span class="num muted">${fmt(f.contribution * 100, 1)}</span></div>`).join('');
+    return `<div class="opt ${i === 0 ? 'first' : ''}"><div class="head"><span class="rank num">${fmt(i + 1)}</span><div style="flex:1;min-inline-size:0">
+        <div class="row">${st(modeBand, t('mode.' + o.mode))}<b>${esc(fname(o.patient_facility))}</b>${o.flags.map((fl) => st('amber', t('flag.' + fl))).join('')}</div>
+        <div class="small muted">${o.console_facility ? `${esc(t('console_from'))} ${esc(fname(o.console_facility))} · ${o.link} · ` : ''}${s ? `${esc(t('surgeon'))}: ${esc(nm(s))} (${esc(t('level.' + s.level))}, <span class="num">${fmt(o.n)}</span> ${esc(t('cases'))})` : ''}</div></div>
+        <div style="text-align:end"><div class="muted small">${esc(t('score'))}</div><div class="num" style="font-size:24px;font-weight:700">${fmt(o.score * 100)}</div></div></div>
+      <div class="row small" style="margin-block:8px"><span>📅 ${esc(t('earliest'))}: <b>${esc(dateOf(o.days))}</b> (<span class="num">${fmt(o.days)}</span> ${esc(t('days'))})</span><span>📍 <span class="num">${fmt(o.distance_km)}</span> ${ar() ? 'كم (خط مستقيم)' : 'km (straight line)'}</span>
+        ${o.savings && o.savings.km_avoided_round_trip > 0 ? `<span class="savings">↓ <span class="num">${fmt(o.savings.km_avoided_round_trip)}</span> ${esc(t('savings_km'))}${o.savings.days_saved > 0 ? ` · <span class="num">${fmt(o.savings.days_saved)}</span> ${esc(t('savings_days'))}` : ''}</span>` : ''}</div>
+      ${factors}
+      ${o.mode !== 'local' ? `<div class="row" style="margin-block-start:8px"><span class="sep"></span><button class="btn ${i === 0 ? 'primary' : ''}" data-accept="${o.id}" ${canAct() ? '' : 'disabled title="' + esc(ar() ? 'غير متاح لهذا الدور' : 'Not available for this role') + '"'}>${esc(t('accept'))}</button></div>` : ''}</div>`;
+  }
+  function drawRouteMap(w, options) {
+    const el = $('#rmap');
+    if (!el) return;
+    const map = makeMap(el);
+    regionLayer(map, 'coverage_200km');
+    const c = db.cityById[w.home];
+    const pts = [[c.lat, c.lon]];
+    L.circleMarker([c.lat, c.lon], { radius: 8, color: css('--violet'), fillColor: css('--violet'), fillOpacity: 1 }).bindTooltip(`${esc(cname(c.id))} · ${w.id}`, { permanent: true, direction: 'top' }).addTo(map);
+    options.filter((o) => o.mode !== 'local').forEach((o, i) => {
+      const f = db.facById[o.patient_facility];
+      pts.push([f.lat, f.lon]);
+      L.polyline(curve([c.lat, c.lon], [f.lat, f.lon], 0.12), { color: i === 0 ? css('--green') : css('--faint'), weight: i === 0 ? 3 : 2, dashArray: '3 6' }).addTo(map);
+      if (o.console_facility) { const h = db.facById[o.console_facility]; pts.push([h.lat, h.lon]); L.polyline(curve([h.lat, h.lon], [f.lat, f.lon]), { color: i === 0 ? css('--accent') : css('--faint'), weight: i === 0 ? 3 : 1.5, className: i === 0 ? 'link-live' : '' }).addTo(map); L.marker([h.lat, h.lon], { icon: facilityIcon(h, false) }).addTo(map); }
+      L.marker([f.lat, f.lon], { icon: facilityIcon(f, i === 0) }).bindTooltip(`${fmt(i + 1)}. ${esc(fname(f.id))}`).addTo(map);
+    });
+    map._fit = L.latLngBounds(pts);
+    map.fitBounds(map._fit, { padding: [30, 30], maxZoom: 7 });
+  }
+  function referralText(w, o, lang) {
+    const L_ = lang === 'ar';
+    const p = db.procByCode[w.procedure];
+    const s = db.staffById[o.surgeon];
+    const f = (id) => (L_ ? db.facById[id].name_ar : db.facById[id].name_en);
+    const d = new Intl.DateTimeFormat(L_ ? 'ar-SA-u-nu-latn' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Riyadh' }).format(N.data.dayDate(o.days));
+    const lines = Object.values(o.factors).map((x) => '  - ' + (L_ ? x.explanation_ar : x.explanation_en));
+    return L_
+      ? [`# مسودة إحالة — ${w.id}`, '', `- المريض (رمز مستعار): ${w.patient} · الفئة العمرية ${w.age_band}`, `- الإجراء: ${p.ar} (${p.code}) · الأولوية ${w.priority}`, `- النمط: ${o.mode === 'telesurgery' ? 'جراحة روبوتية عن بعد' : 'جراحة روبوتية في الموقع'}`, `- موقع المريض: ${f(o.patient_facility)}`, o.console_facility ? `- وحدة التحكم: ${f(o.console_facility)} · الرابط ${o.link}` : null, `- الجراح: ${s.name_ar} (${N.STR.ar.level[s.level]})`, `- أقرب موعد: ${d}`, o.savings ? `- السفر المتجنب: ${Math.round(o.savings.km_avoided_round_trip)} كم ذهابًا وإيابًا · أسرع بـ ${o.savings.days_saved} يوم` : null, '- مبررات التوصية:', ...lines, '', 'القرار للطبيب المعالج. مسودة تجريبية على بيانات مصطنعة.'].filter((x) => x !== null).join('\n')
+      : [`# Referral draft — ${w.id}`, '', `- Patient (pseudonym): ${w.patient} · age band ${w.age_band}`, `- Procedure: ${p.en} (${p.code}) · priority ${w.priority}`, `- Mode: ${o.mode === 'telesurgery' ? 'remote robotic surgery' : 'onsite robotic surgery'}`, `- Patient site: ${f(o.patient_facility)}`, o.console_facility ? `- Console: ${f(o.console_facility)} · link ${o.link}` : null, `- Surgeon: ${s.name_en} (${N.STR.en.level[s.level]})`, `- Earliest slot: ${d}`, o.savings ? `- Travel avoided: ${Math.round(o.savings.km_avoided_round_trip)} km round trip · ${o.savings.days_saved} days sooner` : null, '- Why this option:', ...lines, '', 'The treating clinician decides. Demo draft on synthetic data.'].filter((x) => x !== null).join('\n');
+  }
+  function acceptOption(w, o) {
+    let session = null;
+    if (o.mode === 'telesurgery') {
+      session = state.sessions.find((s) => s.wl === w.id && s.option.id === o.id) || createSession(w, o);
+    }
+    const bg = modal(`<h2>${esc(t('referral'))}</h2><div class="row"><button class="btn on" data-lang="ar">العربية</button><button class="btn" data-lang="en">English</button></div><div class="md" id="refText" style="margin-block-start:8px"></div>
+      ${session ? `<div class="row" style="margin-block-start:12px">${st('green', ar() ? 'تمت جدولة جلسة ' + session.id : 'Session ' + session.id + ' scheduled')}<span class="sep"></span><a class="btn primary" href="#/telesurgery/${session.id}" data-close>${esc(t('open_session'))}</a></div>` : ''}`);
+    const show = (lang) => { $('#refText', bg).textContent = referralText(w, o, lang); $$('[data-lang]', bg).forEach((b) => b.classList.toggle('on', b.dataset.lang === lang)); $('#refText', bg).dir = lang === 'ar' ? 'rtl' : 'ltr'; };
+    $$('[data-lang]', bg).forEach((b) => (b.onclick = () => show(b.dataset.lang)));
+    show(state.lang);
+  }
+
+  /* ---------------- Telesurgery ---------------- */
+  function createSession(w, o) {
+    const s = { id: 'TS-' + String(state.sessions.length + 1).padStart(4, '0'), wl: w.id, procedure: w.procedure, option: o, state: 'scheduled', consent: true, approver: '', events: [], frames: [] };
+    state.sessions.push(s);
+    return s;
+  }
+  function demoSession() {
+    const w = db.waitlist.find((x) => x.id === 'WL-JZN-0001');
+    const o = S.recommend(w.id).options.find((x) => x.mode === 'telesurgery');
+    return state.sessions.find((s) => s.wl === w.id) || createSession(w, o);
+  }
+  function Telemetry(link, seed) {
+    const rnd = A.mulberry32(seed);
+    let mode = 'normal', since = 0, gapUntil = 0;
+    const noise = (a) => (rnd() - 0.5) * 2 * a;
+    return {
+      inject(name, t0) { if (name === 'gap') gapUntil = t0 + 3000; else { mode = name === 'recover' ? 'normal' : name; since = t0; } },
+      frame(tms) {
+        if (tms < gapUntil) return null;
+        const norm = (k) => ({ rtt_ms: Math.max(5, link.baseRtt * k + noise(3) + (rnd() < 0.02 ? 15 : 0)), jitter_ms: Math.max(0.3, link.baseJitter + noise(1)), loss_pct: Math.max(0, link.baseLoss * rnd() * 2) });
+        let primary = norm(1), backup = norm(1.12);
+        const ramp = Math.min(1, (tms - since) / 1500);
+        if (mode === 'link_degradation') primary = { rtt_ms: link.baseRtt + ramp * (215 - link.baseRtt) + noise(8), jitter_ms: 4 + ramp * 22 + noise(2), loss_pct: 0.2 + ramp * 0.5 };
+        if (mode === 'link_loss') { primary = { rtt_ms: 420 + noise(30), jitter_ms: 60, loss_pct: 6 }; backup = tms - since > 400 ? { rtt_ms: 330 + noise(30), jitter_ms: 45, loss_pct: 4 } : backup; }
+        return { t: tms, primary, backup };
+      },
+    };
+  }
+  const stateBand = { live: 'green', scheduled: 'grey', completed: 'grey', degraded: 'amber', failover: 'amber', unknown: 'amber', local_takeover: 'red' };
+  function renderTelesurgery(main, r) {
+    let sid = r.parts[1];
+    if (sid === 'demo') { sid = demoSession().id; history.replaceState(null, '', '#/telesurgery/' + sid); }
+    const s = state.sessions.find((x) => x.id === sid);
+    if (!s) {
+      main.innerHTML = viewHead('telesurgery') + `<div class="scroll"><div class="grid g2"><div class="panel"><h2>${esc(t('sessions'))}</h2>
+        ${state.sessions.length ? `<table>${state.sessions.map((x) => `<tr class="click" data-s="${x.id}"><td class="num">${x.id}</td><td>${esc(pname(x.procedure))}</td><td>${esc(fname(x.option.patient_facility))}</td><td>${st(stateBand[x.state], t('state.' + x.state))}</td></tr>`).join('')}</table>` : `<p class="muted">${esc(t('no_session'))}</p>`}
+        <a class="btn primary" href="#/telesurgery/demo">${esc(t('demo_session'))}</a></div>
+        <div class="panel"><h2>${esc(t('links'))}</h2><table><tr><th>ID</th><th>${ar() ? 'من' : 'From'}</th><th>${ar() ? 'إلى' : 'To'}</th><th>${esc(t('green24'))}</th><th>${esc(t('check.backup'))}</th></tr>
+        ${db.links.filter((l) => inScope(l.console_facility) || inScope(l.remote_facility)).map((l) => `<tr><td class="num">${l.id}</td><td class="small">${esc(fname(l.console_facility))}</td><td class="small">${esc(fname(l.remote_facility))}</td><td>${st(l.greenShare24h >= 0.98 ? 'green' : l.greenShare24h >= 0.9 ? 'amber' : 'red', fmtPct(l.greenShare24h, 1))}</td><td>${l.backup_provider ? st('green', l.backup_provider) : st('red', '—')}</td></tr>`).join('')}</table></div></div></div>`;
+      $$('[data-s]').forEach((tr) => (tr.onclick = () => (location.hash = '#/telesurgery/' + tr.dataset.s)));
+      return;
+    }
+    const o = s.option;
+    const surgeon = db.staffById[o.surgeon];
+    main.innerHTML = viewHead('telesurgery') + `<div class="scroll">
+      <div class="panel"><div class="row"><b class="num">${s.id}</b><span>·</span><span>${esc(pname(s.procedure))}</span><span>·</span><span class="small">${esc(t('patient_site'))}: <b>${esc(fname(o.patient_facility))}</b></span><span>·</span><span class="small">${esc(t('console_from'))}: <b>${esc(fname(o.console_facility))}</b></span><span>·</span><span class="small">${esc(nm(surgeon))}</span><span>·</span><span class="num small">${o.link}</span><span>·</span><span class="small">${s.wl}</span></div></div>
+      <div id="tsBody" style="margin-block-start:14px"></div></div>`;
+    if (s.state === 'scheduled') renderPreflight(s); else renderLive(s);
+  }
+  function renderPreflight(s) {
+    const body = $('#tsBody');
+    const pf = S.preflight(s.option, { consent: s.consent, procedure: s.procedure });
+    const vb = { GO: 'green', CONDITIONAL: 'amber', NO_GO: 'red' }[pf.verdict];
+    body.innerHTML = `<div class="grid g2" style="align-items:start"><div class="panel"><h2>${esc(t('preflight'))}</h2><table><tr><th></th><th>${ar() ? 'القيمة' : 'Value'}</th><th>${ar() ? 'الحد' : 'Threshold'}</th><th></th></tr>
+      ${pf.checks.map((c) => `<tr><td>${esc(t('check.' + c.name))}</td><td class="num ltr">${esc(c.value)}</td><td class="num ltr muted small">${esc(c.threshold)}</td><td>${st(c.status, t('band.' + c.status))}</td></tr>`).join('')}</table>
+      <label class="row small" style="margin-block-start:10px"><input type="checkbox" id="consent" ${s.consent ? 'checked' : ''}> ${esc(t('consent_recorded'))}</label></div>
+      <div class="panel"><div class="banner ${vb}"><span class="verdict">${ICON[vb]} ${esc(t('verdict.' + pf.verdict))}</span></div>
+        ${pf.verdict === 'CONDITIONAL' ? `<div style="margin-block-start:10px"><label class="small">${esc(t('approver'))}</label><input id="approver" class="btn" style="inline-size:100%;cursor:text" value="${esc(s.approver)}"></div>` : ''}
+        <div class="row" style="margin-block-start:12px"><button class="btn primary" id="startBtn">▶ ${esc(t('start'))}</button></div>
+        <p class="small muted">${esc(t('readonly_note'))}</p>
+        <h3>${ar() ? 'المرجع' : 'Reference'}</h3><button class="cite" data-doc="SOP" data-idx="0">${esc(ar() ? N.DOCS[0].title_ar + ' › ' + N.DOCS[0].sections[0].ar : N.DOCS[0].title_en + ' › ' + N.DOCS[0].sections[0].en)}</button></div></div>`;
+    const canStart = () => pf.verdict === 'GO' || (pf.verdict === 'CONDITIONAL' && ($('#approver')?.value || '').trim().length > 1);
+    const upd = () => { $('#startBtn').disabled = !canStart(); };
+    upd();
+    $('#approver')?.addEventListener('input', (e) => { s.approver = e.target.value; upd(); });
+    $('#consent').onchange = (e) => { s.consent = e.target.checked; renderPreflight(s); };
+    $('#startBtn').onclick = () => { s.state = 'live'; s.events.push({ to: 'live', reason: 'session_started', t: 0, at: Date.now() }); renderLive(s); };
+  }
+  function renderLive(s) {
+    const body = $('#tsBody');
+    const link = db.links.find((l) => l.id === s.option.link);
+    const admin = state.role === 'demo_admin';
+    body.innerHTML = `<div id="banner"></div>
+      <div class="grid" style="grid-template-columns:2fr 1fr;margin-block-start:12px;align-items:start">
+        <div class="grid">
+          <div class="panel"><div class="pathind" id="pathInd"></div></div>
+          <div class="panel"><h2>RTT (ms)</h2><div class="chart" id="cRtt"></div></div>
+          <div class="grid g2"><div class="panel"><h2>${ar() ? 'التذبذب' : 'Jitter'} (ms)</h2><div class="chart" id="cJit"></div></div><div class="panel"><h2>${ar() ? 'فقد الحزم' : 'Packet loss'} (%)</h2><div class="chart" id="cLoss"></div></div></div>
+        </div>
+        <div class="grid">
+          <div class="panel" id="localBox" style="display:none"><h2>⚠ ${esc(t('local_checklist'))}</h2><ol class="small">${t('local_steps').map((x) => `<li><label><input type="checkbox"> ${esc(x)}</label></li>`).join('')}</ol>
+            <button class="cite" data-doc="SOP" data-idx="2">${esc(ar() ? 'إجراء التشغيل › انقطاع الخط الأساسي' : 'SOP › Link loss')}</button></div>
+          ${admin ? `<div class="panel"><h2>${esc(t('scenarios'))}</h2><div class="row">${['link_degradation', 'link_loss', 'gap', 'recover'].map((k) => `<button class="btn small" data-sc="${k}">${esc(t('sc.' + k))}</button>`).join('')}</div><div class="small muted" style="margin-block-start:6px">Ctrl+Shift+D / L / G / R</div></div>` : ''}
+          <div class="panel"><h2>${esc(t('timeline'))}</h2><ul class="timeline" id="tl"></ul></div>
+          <div class="panel"><button class="btn" id="doneBtn" style="inline-size:100%">■ ${esc(t('complete'))}</button></div>
+        </div></div>`;
+    const sm = new A.SessionStateMachine();
+    if (s.state !== 'live' && s.state !== 'completed') sm.state = s.state;
+    const sim = Telemetry(link, 2030 + state.sessions.indexOf(s));
+    const t0 = performance.now();
+    const now = () => Math.round(performance.now() - t0);
+    const frames = [];
+    const mk = (id, key, thr) => chart($(id), {
+      animation: false, grid: { left: 42, right: 12, top: 18, bottom: 24 }, legend: { top: 0, right: 0, textStyle: { color: css('--muted') }, itemHeight: 8 },
+      xAxis: { type: 'value', min: -60, max: 0, ...axisStyle(), axisLabel: { color: css('--muted'), formatter: (v) => v + 's' } },
+      yAxis: { type: 'value', ...axisStyle(), min: 0 },
+      series: [
+        { name: t('path.primary'), type: 'line', showSymbol: false, data: [], lineStyle: { color: css('--accent2'), width: 2 }, itemStyle: { color: css('--accent2') },
+          markLine: { silent: true, symbol: 'none', data: [{ yAxis: thr.green_max, lineStyle: { color: css('--green'), type: 'dashed' } }, { yAxis: thr.amber_max, lineStyle: { color: css('--red'), type: 'dashed' } }], label: { show: false } } },
+        { name: t('path.backup'), type: 'line', showSymbol: false, data: [], lineStyle: { color: css('--violet'), width: 1.5 }, itemStyle: { color: css('--violet') } },
+      ],
+    });
+    const cR = mk('#cRtt', 'rtt_ms', CFG.preflight.rtt_ms), cJ = mk('#cJit', 'jitter_ms', CFG.preflight.jitter_ms), cL = mk('#cLoss', 'loss_pct', CFG.preflight.loss_pct);
+    const clock = (ms) => { const sec = Math.floor(ms / 1000); return `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`; };
+    function pushEvents(evs) {
+      for (const e of evs) { s.events.push({ ...e, at: Date.now() }); s.state = e.to; }
+      if (evs.length) paintStatus();
+    }
+    function paintStatus() {
+      const band = stateBand[s.state];
+      $('#banner').innerHTML = `<div class="banner ${band}">${ICON[band]} ${esc(t('state.' + s.state))}<span class="sep"></span><span class="small" style="font-weight:600">${esc(t('active_path'))}: ${esc(t('path.' + sm.activePath))}</span></div>`;
+      $('#pathInd').innerHTML = ['primary', 'backup'].map((p) => { const last = frames[frames.length - 1]; const m = last && last[p]; const ps = m ? A.pathStatus(m) : 'grey'; return `<div class="${sm.activePath === p ? 'active' : ''}"><div class="row"><b>${esc(t('path.' + p))}</b><span class="sep"></span>${st(ps, ps === 'grey' ? '—' : t('band.' + ps))}</div><div class="small muted ltr num">${m ? `RTT ${m.rtt_ms.toFixed(0)} ms · jitter ${m.jitter_ms.toFixed(1)} ms · loss ${m.loss_pct.toFixed(2)}%` : '—'}</div><div class="small muted">${p === 'primary' ? esc(link.primary_provider) : esc(link.backup_provider || '—')}</div></div>`; }).join('');
+      $('#tl').innerHTML = s.events.map((e) => `<li><span class="num muted">${clock(e.t)}</span>${st(stateBand[e.to] || 'grey', t('state.' + e.to))}<span class="small muted">${esc(e.reason)}</span></li>`).join('');
+      $('#localBox').style.display = ['degraded', 'local_takeover', 'failover'].includes(s.state) ? '' : 'none';
+    }
+    paintStatus();
+    if (s.state === 'completed') { $('#doneBtn').disabled = true; return; }
+    later(() => {
+      const tt = now();
+      const f = sim.frame(tt);
+      if (f) { frames.push(f); if (frames.length > 600) frames.shift(); pushEvents(sm.onFrame(f)); }
+    }, 100);
+    later(() => pushEvents(sm.tick(now())), 250);
+    later(() => {
+      const tt = now();
+      for (const [c, k] of [[cR, 'rtt_ms'], [cJ, 'jitter_ms'], [cL, 'loss_pct']]) {
+        c.setOption({ series: [{ data: frames.map((f) => [(f.t - tt) / 1000, f.primary[k]]) }, { data: frames.map((f) => [(f.t - tt) / 1000, f.backup[k]]) }] });
+      }
+      if (frames.length % 5 === 0) paintStatus();
+    }, 300);
+    const inject = (name) => { sim.inject(name, now()); s.events.push({ to: s.state, reason: 'scenario:' + name, t: now(), at: Date.now() }); paintStatus(); };
+    $$('[data-sc]').forEach((b) => (b.onclick = () => inject(b.dataset.sc)));
+    const keys = (e) => {
+      if (!(e.ctrlKey && e.shiftKey) || state.role !== 'demo_admin') return;
+      const m = { KeyD: 'link_degradation', KeyL: 'link_loss', KeyG: 'gap', KeyR: 'recover' }[e.code];
+      if (m) { e.preventDefault(); inject(m); }
+    };
+    window.addEventListener('keydown', keys);
+    current.cleanup.push(() => window.removeEventListener('keydown', keys));
+    $('#doneBtn').onclick = () => {
+      s.state = 'completed';
+      s.events.push({ to: 'completed', reason: 'session_completed', t: now(), at: Date.now() });
+      state.extraKpi = { teleDone: state.extraKpi.teleDone + 1, kmDone: state.extraKpi.kmDone + Math.round(s.option.savings?.km_avoided_round_trip || 0) };
+      render();
+      $('#tsBody').insertAdjacentHTML('afterbegin', `<div class="panel" style="margin-block-end:12px">${st('green', ar() ? 'اكتملت الجلسة وأضيفت إلى المؤشرات الوطنية' : 'Session complete and added to the national KPIs')} <a class="btn primary" href="#/executive" style="margin-inline-start:10px">${esc(t('nav.executive'))} →</a></div>`);
+    };
+  }
+
+  /* ---------------- Planning ---------------- */
+  function renderPlanning(main) {
+    main.innerHTML = viewHead('planning') + `<div class="mapwrap"><div class="map" id="map"></div>
+      <div class="overlay ov-legend" id="legendBox"></div>
+      <aside class="mapside" style="inline-size:440px" id="side"></aside></div>`;
+    const map = makeMap($('#map'));
+    const reg = regionLayer(map, 'coverage_200km');
+    cityLabels(map);
+    const active = S.activeSites();
+    coverageLayer(map, active, css('--faint'), '3 6');
+    let pickLayer = L.layerGroup().addTo(map);
+    facilityLayer(map, { onClick: openFacility });
+    $('#legendBox').innerHTML = `<b class="small">${esc(t('metric.coverage_200km'))}</b> ${info('coverage_200km')}<div class="legend-steps">${reg.pal.map((c) => `<i style="background:${c}"></i>`).join('')}</div><div class="legend-ends"><span>${esc(fmtPct(reg.lo))}</span><span>${esc(fmtPct(reg.hi))}</span></div><div class="small muted" style="margin-block-start:6px">◌ ${esc(t('layers.coverage'))}</div>`;
+    const eq = S.equity('coverage_200km');
+    const rr = Object.fromEntries(S.equity('robotic_rate').map((x) => [x.region, x.value]));
+    const mt = Object.fromEntries(S.equity('median_travel_km').map((x) => [x.region, x.value]));
+    const progRobots = db.robots.filter((r) => db.facById[r.facility].telesurgery_role !== 'remote_site' && inScope(r.facility));
+    $('#side').innerHTML = `<div class="panel"><h2>${esc(t('equity'))}</h2><table><tr><th>${esc(t('region'))}</th><th>${esc(t('metric.coverage_200km'))} ${info('coverage_200km')}</th><th>${esc(t('metric.robotic_rate'))}</th><th>${esc(t('metric.median_travel_km'))}</th></tr>
+      ${eq.sort((a, b) => a.value - b.value).map((x) => `<tr><td>${esc(rname(x.region))}</td><td>${st(bandOf(x.value, 0.8, 0.4), fmtPct(x.value))}</td><td class="num">${fmt(rr[x.region], 1)}</td><td class="num">${fmt(mt[x.region])}</td></tr>`).join('')}</table></div>
+      <div class="panel" style="margin-block-start:12px"><h2>${esc(t('next_robot'))} ${info('placement')}</h2><div class="row small"><label>${ar() ? 'النطاق (كم)' : 'Radius (km)'} <input id="rad" type="number" value="200" style="inline-size:70px" class="btn"></label><label>${ar() ? 'عدد المواقع' : 'Top N'} <input id="topn" type="number" value="3" style="inline-size:56px" class="btn"></label><button class="btn primary" id="runNR">${esc(t('run'))}</button></div><div id="nrOut" style="margin-block-start:8px"></div></div>
+      <div class="panel" style="margin-block-start:12px"><h2>${esc(t('robot_down'))}</h2><div class="row small"><select id="rdR">${progRobots.map((r) => `<option value="${r.id}">${r.id} · ${esc(fname(r.facility))}</option>`).join('')}</select><label>${esc(t('for_days'))} <input id="rdD" type="number" value="7" style="inline-size:56px" class="btn"></label><button class="btn primary" id="runRD">${esc(t('run'))}</button></div><div id="rdOut" style="margin-block-start:8px"></div></div>`;
+    function runNR() {
+      const res = S.nextRobot(+$('#rad').value || 200, +$('#topn').value || 3);
+      map.removeLayer(pickLayer);
+      pickLayer = L.layerGroup().addTo(map);
+      res.forEach((p, i) => {
+        const f = db.facById[p.facility];
+        L.circle([f.lat, f.lon], { radius: (+$('#rad').value || 200) * 1000, color: css('--accent'), weight: 2, dashArray: '6 6', fillOpacity: 0.08 }).addTo(pickLayer);
+        L.marker([f.lat, f.lon], { icon: L.divIcon({ className: '', iconSize: [30, 30], iconAnchor: [15, 15], html: `<div class="fac-dot hl" style="width:30px;height:30px;background:var(--accent);border-color:#04111f;color:#04111f;font-size:13px">${i + 1}</div>` }) }).bindTooltip(esc(fname(f.id))).addTo(pickLayer);
+      });
+      if (res[0]) { const f = db.facById[res[0].facility]; map.flyTo([f.lat, f.lon], 6, { duration: 1 }); }
+      $('#nrOut').innerHTML = res.length ? `<table><tr><th>#</th><th>${ar() ? 'المنشأة' : 'Facility'}</th><th>${esc(t('pop_covered'))}</th><th>${esc(t('wl_covered'))}</th><th>${esc(t('demand'))}</th><th>${esc(t('km_saved'))}</th></tr>${res.map((p, i) => `<tr data-region="${p.region}"><td class="num">${fmt(i + 1)}</td><td>${esc(fname(p.facility))}<div class="small muted">${esc(rname(p.region))} · ${esc(t('gain'))} <span class="num">${fmt(p.gain)}</span></div></td><td class="num">${fmt(p.population_covered)}</td><td class="num">${fmt(p.waitlist_covered)}</td><td class="num">${fmt(p.yearly_demand_est)}</td><td class="num">${fmt(p.km_avoided)}</td></tr>`).join('')}</table>` : `<p class="muted">—</p>`;
+    }
+    function runRD() {
+      const r = S.robotDown($('#rdR').value, +$('#rdD').value || 7);
+      $('#rdOut').innerHTML = `<div class="grid g3 small"><div>${esc(t('affected'))}<div class="num" style="font-size:20px;font-weight:700">${fmt(r.affected)}</div></div><div>${esc(t('added_km'))}<div class="num" style="font-size:20px;font-weight:700">${fmt(r.added_km)}</div></div><div>${esc(t('added_delay'))}<div class="num" style="font-size:20px;font-weight:700">${fmt(r.added_delay_days)}</div></div></div>
+        <div class="row small" style="margin-block:6px">${st('green', t('reassigned') + ': ' + fmt(r.reassignments.length))}${st(r.unplaceable.length ? 'red' : 'grey', t('unplaceable') + ': ' + fmt(r.unplaceable.length))}</div>
+        <table class="small">${r.reassignments.slice(0, 8).map((x) => `<tr><td class="num">${x.surgery}</td><td>${esc(pname(x.procedure))}</td><td>→ ${esc(fname(x.to_facility))}</td><td class="num">+${fmt(x.added_km)} km</td><td class="num">+${fmt(x.delay_days)} ${esc(t('days'))}</td></tr>`).join('')}${r.unplaceable.slice(0, 5).map((x) => `<tr><td class="num">${x.surgery}</td><td>${esc(pname(x.procedure))}</td><td colspan="3">${st('red', t('unplaceable'))}</td></tr>`).join('')}</table>`;
+    }
+    $('#runNR').onclick = runNR;
+    $('#runRD').onclick = runRD;
+    runNR();
+  }
+
+  /* ---------------- Quality & workforce ---------------- */
+  function renderQuality(main, r) {
+    const proc = r.params.get('procedure') || 'GEN-SLV';
+    const idleOnly = r.params.get('idle') === '1';
+    main.innerHTML = viewHead('quality') + `<div class="scroll"><div class="grid g2">
+      <div class="panel"><div class="row"><h2 style="margin:0">${esc(t('funnel'))}</h2>${info('funnel')}<span class="sep"></span><select id="procSel">${db.procedures.map((p) => `<option value="${p.code}" ${p.code === proc ? 'selected' : ''}>${esc(nm(p))}</option>`).join('')}</select></div><div class="chart tall" id="funnel"></div><div id="outl" class="small"></div></div>
+      <div class="panel"><div class="row"><h2 style="margin:0">${esc(t('idle_robots'))}</h2>${info('robot_utilization')}<span class="sep"></span><label class="small"><input type="checkbox" id="idleOnly" ${idleOnly ? 'checked' : ''}> ${esc(t('only_idle'))}</label></div><div style="max-block-size:360px;overflow:auto"><table id="utilT"></table></div></div>
+      <div class="panel"><div class="row"><h2 style="margin:0">${esc(t('learning'))}</h2><span class="sep"></span><select id="lcSel"></select></div><div class="chart tall" id="lc"></div><div id="lcNote" class="small muted"></div></div>
+      <div class="panel"><h2>${esc(t('expiry'))}</h2><table id="expT"></table></div></div></div>`;
+    $('#procSel').onchange = (e) => { setParams({ procedure: e.target.value }); render(); };
+    $('#idleOnly').onchange = (e) => { setParams({ idle: e.target.checked ? '1' : '' }); render(); };
+    // Funnel
+    const F = S.funnel(proc);
+    const pts = F.points.filter((p) => inScope(p.facility));
+    chart($('#funnel'), {
+      animation: false, grid: { left: 50, right: 20, top: 30, bottom: 40 },
+      legend: { top: 0, textStyle: { color: css('--muted') } },
+      tooltip: { trigger: 'item', formatter: (p) => (p.data && p.data.fid ? `${esc(fname(p.data.fid))}<br>n = ${p.data.value[0]} · ${p.data.value[1].toFixed(1)}%` : '') },
+      xAxis: { type: 'value', name: ar() ? 'عدد الحالات' : 'Cases (n)', nameLocation: 'middle', nameGap: 26, ...axisStyle() },
+      yAxis: { type: 'value', name: '%', ...axisStyle(), min: 0 },
+      series: [
+        { name: t('limit998'), type: 'line', showSymbol: false, data: F.curve.map((c) => [c.n, c.u998 * 100]), lineStyle: { color: css('--red'), type: 'dashed' }, itemStyle: { color: css('--red') } },
+        { name: t('limit95'), type: 'line', showSymbol: false, data: F.curve.map((c) => [c.n, c.u95 * 100]), lineStyle: { color: css('--amber'), type: 'dashed' }, itemStyle: { color: css('--amber') } },
+        { name: t('national_rate'), type: 'line', showSymbol: false, data: F.curve.map((c) => [c.n, F.p0 * 100]), lineStyle: { color: css('--muted') }, itemStyle: { color: css('--muted') } },
+        { type: 'line', showSymbol: false, data: F.curve.map((c) => [c.n, c.l95 * 100]), lineStyle: { color: css('--amber'), type: 'dashed', opacity: 0.5 }, tooltip: { show: false } },
+        { type: 'line', showSymbol: false, data: F.curve.map((c) => [c.n, c.l998 * 100]), lineStyle: { color: css('--red'), type: 'dashed', opacity: 0.5 }, tooltip: { show: false } },
+        { name: ar() ? 'المنشآت' : 'Facilities', type: 'scatter', data: pts.map((p) => ({ fid: p.facility, value: [p.n, p.rate * 100], symbolSize: p.outlier ? 16 : 10,
+          itemStyle: p.hollow ? { color: 'transparent', borderColor: css('--accent2'), borderWidth: 2 } : { color: p.outlier ? css('--red') : css('--accent2') } })), itemStyle: { color: css('--accent2') } },
+      ],
+    });
+    const outl = pts.filter((p) => p.outlier);
+    $('#outl').innerHTML = (outl.length ? outl.map((p) => `<div class="row" data-outlier="true" data-fac="${p.facility}" style="cursor:pointer">${st('red', t('outlier'))}<b>${esc(fname(p.facility))}</b><span class="num">n = ${fmt(p.n)} · ${fmtPct(p.rate, 1)} (${esc(t('national'))} ${fmtPct(F.p0, 1)})</span></div>`).join('') : `<span class="muted">${ar() ? 'لا توجد منشآت خارج الحد' : 'No outliers'}</span>`) + (F.p0 === 0 ? st('amber', t('flag.insufficient_data')) : '');
+    $$('#outl [data-fac]').forEach((el) => (el.onclick = () => openFacility(el.dataset.fac)));
+    // Utilization
+    const rows = db.robots.filter((x) => db.facById[x.facility].telesurgery_role !== 'remote_site' && inScope(x.facility)).map((x) => ({ r: x, u: S.robotUtilization(x.id, -90, -1) })).filter((x) => !idleOnly || x.u < CFG.assets.idle_max).sort((a, b) => a.u - b.u);
+    $('#utilT').innerHTML = `<tr><th>${esc(t('robot'))}</th><th>${ar() ? 'المنشأة' : 'Facility'}</th><th>${esc(t('util90'))}</th><th></th></tr>` + rows.map(({ r: x, u }) => `<tr class="click" data-fac="${x.facility}" data-robot="${x.id}"><td class="num">${x.id}</td><td class="small">${esc(fname(x.facility))}</td><td style="min-inline-size:120px"><div class="row"><div class="bar" style="flex:1"><i style="inline-size:${Math.min(100, u * 100).toFixed(0)}%;background:${u < 0.4 ? 'var(--amber)' : u > 0.85 ? 'var(--red)' : 'var(--green)'}"></i></div><span class="num small">${fmtPct(u)}</span></div></td><td>${u < CFG.assets.idle_max ? st('amber', t('idle')) : u > CFG.assets.overloaded_min ? st('red', t('overloaded')) : ''}</td></tr>`).join('');
+    $$('#utilT [data-fac]').forEach((el) => (el.onclick = () => openFacility(el.dataset.fac)));
+    // Learning curve
+    const pairs = [];
+    for (const sx of db.staff.filter((x) => x.role === 'surgeon' && inScope(x.facility))) {
+      for (const p of db.procedures.filter((p) => p.specialty === sx.specialty)) { const n = S.surgeonCases(sx.id, p.code).length; if (n >= 15) pairs.push({ s: sx.id, p: p.code, n }); }
+    }
+    pairs.sort((a, b) => (a.s === 'S-0001' && a.p === 'THX-LOB' ? -1 : b.s === 'S-0001' && b.p === 'THX-LOB' ? 1 : b.n - a.n));
+    const sel = r.params.get('lc') || (pairs[0] ? pairs[0].s + '|' + pairs[0].p : '');
+    $('#lcSel').innerHTML = pairs.slice(0, 60).map((x) => `<option value="${x.s}|${x.p}" ${x.s + '|' + x.p === sel ? 'selected' : ''}>${esc(sname(x.s))} · ${esc(pname(x.p))} (${x.n})</option>`).join('');
+    $('#lcSel').onchange = (e) => { setParams({ lc: e.target.value }); render(); };
+    if (sel) {
+      const [sid, pc] = sel.split('|');
+      const lc = S.learningCurve(sid, pc);
+      const maxN = Math.max(...lc.points.map((p) => p[0]));
+      chart($('#lc'), {
+        animation: false, grid: { left: 50, right: 20, top: 20, bottom: 40 }, tooltip: { trigger: 'axis' },
+        xAxis: { type: 'value', name: ar() ? 'رقم الحالة' : 'Case number', nameLocation: 'middle', nameGap: 26, ...axisStyle() },
+        yAxis: { type: 'value', name: ar() ? 'دقائق' : 'min', ...axisStyle(), scale: true },
+        series: [
+          { type: 'scatter', data: lc.points, symbolSize: 5, itemStyle: { color: css('--accent2'), opacity: 0.6 } },
+          lc.fit ? { type: 'line', showSymbol: false, data: Array.from({ length: maxN }, (_, i) => [i + 1, +lc.fit.predict(i + 1).toFixed(1)]), lineStyle: { color: css('--accent'), width: 3 },
+            markLine: lc.fit.plateau ? { symbol: 'none', data: [{ xAxis: lc.fit.plateau }], lineStyle: { color: css('--amber'), type: 'dashed' }, label: { formatter: t('plateau') + ' ' + lc.fit.plateau, color: css('--amber') } } : undefined } : { type: 'line', data: [] },
+        ],
+      });
+      $('#lcNote').textContent = lc.fit ? `${t('plateau')} ${lc.fit.plateau} · a=${lc.fit.a.toFixed(0)} b=${lc.fit.b.toFixed(0)} c=${lc.fit.c.toFixed(1)}` : (ar() ? 'أقل من 15 حالة: النقاط فقط' : 'Fewer than 15 cases: raw points only');
+    }
+    // Expiry
+    const al = S.alerts().filter((a) => (a.kind === 'licence' || a.kind === 'privilege') && inScope(a.facility));
+    $('#expT').innerHTML = `<tr><th>${ar() ? 'الاسم' : 'Name'}</th><th>${ar() ? 'النوع' : 'Type'}</th><th>${esc(t('expires_in'))}</th><th>${esc(t('planned_after'))}</th></tr>` +
+      al.map((a) => `<tr class="click" data-fac="${a.facility}" ${a.kind === 'licence' ? `data-staff="${a.staff}"` : ''}><td>${esc(sname(a.staff))}<div class="small muted">${esc(fname(a.facility))}</div></td><td>${esc(t('alert_kind.' + a.kind))}${a.kind === 'privilege' ? '<div class="small muted">' + esc(pname(a.data.procedure)) + '</div>' : ''}</td><td>${st(a.data.days <= 30 ? 'red' : 'amber', fmt(a.data.days) + ' ' + t('days'))}</td><td class="num">${a.kind === 'licence' ? fmt(a.data.planned_after) : '—'}</td></tr>`).join('');
+    $$('#expT [data-fac]').forEach((el) => (el.onclick = () => openFacility(el.dataset.fac)));
+  }
+
+  /* ---------------- Executive ---------------- */
+  function renderExecutive(main, r) {
+    const wall = r.params.get('wall') === '1';
+    if (wall) document.body.classList.add('wall');
+    main.innerHTML = viewHead('executive', `<a class="btn ${wall ? 'on' : ''}" href="#/executive${wall ? '' : '?wall=1'}">🖥 ${esc(t('wall'))}</a>`) +
+      `<div class="kpis" id="kpis"></div><div class="scroll"><div class="grid g2" id="execGrid">
+        <div class="panel wall-panel" data-wp="0"><h2>${esc(t('region_rank'))}</h2><table id="rank"></table></div>
+        <div class="panel wall-panel" data-wp="1"><h2>${esc(t('metric.coverage_200km'))} ${info('coverage_200km')}</h2><div class="map" id="emap" style="block-size:${wall ? 620 : 420}px;border-radius:10px"></div></div>
+        <div class="panel wall-panel" data-wp="2"><h2>${esc(t('links'))}</h2><table id="lk"></table></div>
+        <div class="panel wall-panel" data-wp="3"><h2>${esc(t('alerts'))}</h2><div id="ea"></div></div></div></div>`;
+    kpiStrip($('#kpis'), { large: wall });
+    const cov = Object.fromEntries(S.equity('coverage_200km').map((x) => [x.region, x.value]));
+    const wl = Object.fromEntries(S.equity('waitlist').map((x) => [x.region, x.value]));
+    const rr = S.equity('robotic_rate').sort((a, b) => b.value - a.value);
+    $('#rank').innerHTML = `<tr><th>#</th><th>${esc(t('region'))}</th><th>${esc(t('metric.robotic_rate'))}</th><th>${esc(t('metric.coverage_200km'))}</th><th>${esc(t('metric.waitlist'))}</th></tr>` +
+      rr.map((x, i) => `<tr><td class="num">${fmt(i + 1)}</td><td>${esc(rname(x.region))}</td><td class="num">${fmt(x.value, 1)}</td><td>${st(bandOf(cov[x.region], 0.8, 0.4), fmtPct(cov[x.region]))}</td><td class="num">${fmt(wl[x.region], 1)}</td></tr>`).join('');
+    const map = makeMap($('#emap'));
+    regionLayer(map, 'coverage_200km');
+    linkLayer(map);
+    facilityLayer(map, {});
+    $('#lk').innerHTML = db.links.map((l) => `<tr><td class="num">${l.id}</td><td class="small">${esc(fname(l.console_facility))} → ${esc(fname(l.remote_facility))}</td><td>${st(l.greenShare24h >= 0.98 ? 'green' : l.greenShare24h >= 0.9 ? 'amber' : 'red', fmtPct(l.greenShare24h, 1))}</td></tr>`).join('');
+    $('#ea').innerHTML = S.alerts().slice(0, 10).map(alertRow).join('');
+    if (wall) {
+      $('#execGrid').classList.remove('g2');
+      let i = 0;
+      const show = () => { $$('.wall-panel').forEach((p) => p.classList.toggle('on', +p.dataset.wp === i)); if (i === 1) setTimeout(() => map.invalidateSize(), 50); };
+      show();
+      later(() => { i = (i + 1) % 4; show(); }, 20000);
+    } else $$('.wall-panel').forEach((p) => p.classList.add('on'));
+  }
+
+  /* ---------------- Assistant dock ---------------- */
+  function renderChat() {
+    const root = $('#chatRoot');
+    if (!state.chatOpen) { root.innerHTML = ''; return; }
+    root.innerHTML = `<div class="chat"><div class="ch"><b>✦ ${esc(t('chat'))}</b><span class="sep"></span><button class="btn small" id="chatX">✕</button></div>
+      <div class="note">${esc(t('assistant_note'))}</div>
+      <div class="msgs" id="msgs"></div>
+      ${state.messages.length ? '' : `<div class="sugg">${t('suggestions').map((q) => `<button class="chip" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>`}
+      <form class="inp" id="chatForm"><button type="button" class="btn" disabled title="${esc(t('voice_off'))}">🎙</button><input id="chatIn" placeholder="${esc(t('chat_ph'))}" autocomplete="off"><button class="btn primary">${esc(t('send'))}</button></form></div>`;
+    $('#chatX').onclick = () => { state.chatOpen = false; renderChat(); };
+    $$('[data-q]', root).forEach((b) => (b.onclick = () => ask(b.dataset.q)));
+    $('#chatForm').onsubmit = (e) => { e.preventDefault(); const q = $('#chatIn').value.trim(); if (q) ask(q); };
+    paintMessages();
+    $('#chatIn').focus();
+  }
+  function paintMessages() {
+    const box = $('#msgs');
+    if (!box) return;
+    box.innerHTML = state.messages.map((m, i) => m.role === 'user' ? `<div class="msg user" dir="auto">${esc(m.text)}</div>` :
+      `<div class="msg bot" dir="${m.lang === 'ar' ? 'rtl' : 'ltr'}">${esc(m.shown ?? m.text)}${m.done ? `
+        ${m.citations.length ? `<div class="cites">${m.citations.map((c, j) => `<button class="cite" data-ci="${i}:${j}">[${esc(c.title)} › ${esc(c.section)}]</button>`).join('')}</div>` : ''}
+        ${m.openRouting ? `<div style="margin-block-start:8px"><a class="btn small" href="#/routing?wl=${m.openRouting}">${esc(t('open_routing'))} ${m.openRouting} →</a></div>` : ''}
+        ${m.toolCalls.length ? `<details class="trace"><summary>${esc(t('how'))} · ${esc(t('tools_used'))}: ${m.toolCalls.map((c) => c.name).join(', ')}</summary>${m.toolCalls.map((c) => `<div class="ltr">${esc(c.name)}(${esc(JSON.stringify(c.args))})</div>`).join('')}<div>${esc(t('as_of'))} ${esc(dateOf(0))} · seed 2030</div></details>` : ''}` : ''}</div>`).join('');
+    box.scrollTop = box.scrollHeight;
+    $$('[data-ci]', box).forEach((b) => (b.onclick = () => { const [i, j] = b.dataset.ci.split(':').map(Number); const c = state.messages[i].citations[j]; openDoc(c.docId, c.index); }));
+  }
+  function openDoc(docId, idx) {
+    const d = N.DOCS.find((x) => x.id === docId);
+    const s = d.sections[idx];
+    modal(`<div class="row">${st('amber', t('demo_doc'))}</div><h2>${esc(ar() ? d.title_ar : d.title_en)}</h2><h3>${esc(ar() ? s.ar : s.en)}</h3><p dir="${ar() ? 'rtl' : 'ltr'}">${esc(ar() ? s.text_ar : s.text_en)}</p><hr style="border-color:var(--border)"><p class="small muted" dir="${ar() ? 'ltr' : 'rtl'}">${esc(ar() ? s.text_en : s.text_ar)}</p>`);
+  }
+  document.addEventListener('click', (e) => { const b = e.target.closest('[data-doc]'); if (b) openDoc(b.dataset.doc, +b.dataset.idx); });
+  function ask(q) {
+    const lang = /[؀-ۿ]/.test(q) ? 'ar' : 'en';
+    state.messages.push({ role: 'user', text: q });
+    let res;
+    if (state.role === 'facility_director') {
+      res = { text: lang === 'ar' ? 'تم تطبيق نطاق صلاحياتك: في هذا العرض يجيب المساعد على أسئلة الأدوار الوطنية فقط، ولا يعرض بيانات منشآت خارج نطاقك.' : 'Your scope is applied: in this demo the assistant answers national roles only and never shows facilities outside your scope.', citations: [], mapActions: [], toolCalls: [] };
+    } else res = N.assistant.answer(q, lang, S);
+    const m = { role: 'bot', lang, text: res.text, shown: '', citations: res.citations || [], toolCalls: res.toolCalls || [], openRouting: res.openRouting, done: false };
+    state.messages.push(m);
+    renderChat();
+    // Stream tokens
+    const words = res.text.split(/(\s+)/);
+    let i = 0;
+    const id = setInterval(() => {
+      i += 3;
+      m.shown = words.slice(0, i).join('');
+      if (i >= words.length) {
+        clearInterval(id); m.done = true; m.shown = m.text;
+        if (res.mapActions && res.mapActions.length) {
+          for (const a of res.mapActions) mapState = applyMapAction(mapState, a);
+          if (route().parts.length && route().parts[0] !== '') location.hash = '#/';
+          else if (current.refresh) current.refresh();
+        }
+      }
+      paintMessages();
+    }, 35);
+  }
+
+  /* ---------------- Boot ---------------- */
+  window.addEventListener('hashchange', render);
+  renderShell();
+  render();
+  window.NTCC_APP = { state, db, S, applyMapAction, get mapState() { return mapState; } };
+})();

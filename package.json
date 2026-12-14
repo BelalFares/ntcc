@@ -1,0 +1,13 @@
+{
+  "name": "ntcc-poc",
+  "version": "0.1.0",
+  "private": true,
+  "description": "National Telesurgery Command Center — proof of concept on synthetic data",
+  "scripts": {
+    "start": "node serve.js 8080",
+    "test": "node --test tests/ntcc.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
